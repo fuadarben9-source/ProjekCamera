@@ -361,16 +361,17 @@
           <button class="btn btn-sm btn-ghost" id="btnSaveScriptUrl" type="button">Simpan &amp; tes</button>
           <button class="btn btn-sm btn-ghost" id="btnDisconnect" type="button" hidden>Putuskan</button>
         </div>
-        <p class="field-hint" id="scriptHint">Tanpa OAuth Client ID. Deploy skrip sekali, lalu tempel URL-nya di sini.</p>
+        <p class="field-hint" id="scriptHint">URL bawaan sudah terpasang — semua perangkat otomatis terhubung tanpa mengisi apa pun.</p>
         <details class="setup-details" open>
-          <summary>Cara membuat Web App Apps Script (2 menit)</summary>
+          <summary>Cara mengaktifkan Web App Apps Script</summary>
           <ol>
             <li>Buka <a href="https://script.google.com/home/projects/create" target="_blank" rel="noopener">script.google.com</a> &rarr; <em>New project</em>.</li>
-            <li>Hapus isi <code>Code.gs</code>, tekan tombol <strong>Salin kode Apps Script</strong> di bawah, lalu tempel.</li>
+            <li>Hapus isi <code>Code.gs</code>, tekan tombol <strong>Salin kode Apps Script</strong> di bawah, lalu tempel dan simpan.</li>
             <li><em>Deploy</em> &rarr; <em>New deployment</em> &rarr; pilih <em>Web app</em>.</li>
             <li><em>Execute as</em>: <strong>Me</strong>. <em>Who has access</em>: <strong>Anyone</strong>.</li>
-            <li>Copy URL yang berakhiran <code>/exec</code>, tempel di kolom atas, lalu klik <strong>Simpan &amp; tes</strong>.</li>
+            <li>Klik <strong>Deploy</strong>. Kolom URL di atas sudah terisi otomatis, jadi cukup klik <strong>Simpan &amp; tes</strong>.</li>
           </ol>
+          <p class="mini-note">Perangkat lain tidak perlu menempel URL lagi — URL bawaan ikut terpasang di aplikasi. Kalau <code>Code.gs</code> diubah, selalu buat <em>New version</em> lewat <em>Manage deployments</em> agar perubahan berlaku.</p>
           <div class="field-actions">
             <button class="btn btn-sm btn-ghost" id="btnCopyScript" type="button">
               <svg><use href="#i-copy"/></svg>Salin kode Apps Script

@@ -1,7 +1,14 @@
 const KEY = 'drivecam.settings.v1';
 
+// Web App Apps Script bawaan. URL ini ikut terpasang di aplikasi, jadi
+// perangkat baru langsung bisa upload tanpa menempel URL lagi. Ganti nilainya
+// kalau kamu men-deploy Web App milikmu sendiri.
+export const BUILTIN_SCRIPT_URL =
+  'https://script.google.com/macros/s/AKfycbwqkP6VTefUUmZnGS1kejQG1Cq4o1PtohEVLC7I-3z7XUKPg2sqQwokaOWEI01n_rQLPA/exec';
+
 const DEFAULTS = {
-  scriptUrl: '',
+  scriptUrl: BUILTIN_SCRIPT_URL,
+  useBuiltinScript: true,
   clientId: '',
   folderName: 'DriveCam',
   targetFolderId: '1pkgDHdepdneg7JKLPuUw23F71WbQGbyd',
@@ -30,9 +37,15 @@ function read() {
   if (cache) return cache;
   try {
     const raw = JSON.parse(localStorage.getItem(KEY) || '{}');
+    // Perangkat lama yang belum punya URL otomatis memakai URL bawaan.
+    // "Putuskan" menyimpan useBuiltinScript: false supaya tidak tersambung lagi.
+    const stored = typeof raw.scriptUrl === 'string' ? raw.scriptUrl.trim() : '';
+    const scriptUrl = stored || (raw.useBuiltinScript === false ? '' : BUILTIN_SCRIPT_URL);
     cache = {
       ...DEFAULTS,
       ...raw,
+      scriptUrl,
+      useBuiltinScript: raw.useBuiltinScript !== false,
       stamps: { ...DEFAULTS.stamps, ...(raw.stamps || {}) },
       effects: Array.isArray(raw.effects) ? raw.effects : [...DEFAULTS.effects],
     };

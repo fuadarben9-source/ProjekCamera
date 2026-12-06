@@ -34,15 +34,17 @@ DriveCam mengunggah foto lewat **Google Apps Script Web App**. Kamu hanya perlu 
 3. Klik **Deploy → New deployment → Web app**.
    - **Execute as**: `Me`
    - **Who has access**: `Anyone`
-4. Copy URL deployment yang berakhiran `/exec`.
-5. Buka DriveCam → **Pengaturan** → tempel URL di **URL Web App Apps Script** → **Simpan & tes**.
-6. Pastikan folder tujuan `1pkgDHdepdneg7JKLPuUw23F71WbQGbyd` bisa diakses (**Editor**) oleh akun Google yang men-deploy skrip. Kalau tidak, kosongkan kolom folder agar skrip membuat folder `DriveCam` sendiri.
+4. Klik **Deploy**, lalu buka DriveCam → **Pengaturan**. URL Web App bawaan sudah terisi otomatis; cukup klik **Simpan & tes**.
+5. Pastikan folder tujuan `1pkgDHdepdneg7JKLPuUw23F71WbQGbyd` bisa diakses (**Editor**) oleh akun Google yang men-deploy skrip. Kalau tidak, kosongkan kolom folder agar skrip membuat folder `DriveCam` sendiri.
+6. Selesai. **Perangkat lain tidak perlu mengisi URL apa pun** — URL bawaan ikut terpasang di aplikasi dan otomatis tersambung saat halaman dibuka.
 
 Setelah tersambung, setiap foto yang dijepret otomatis dikirim ke folder tujuan. Skrip menyimpan caption, status `posted`, filter, dan koordinat GPS di file metadata `_drivecam-meta.json` di dalam folder tersebut.
 
+> **Mengganti URL:** kalau kamu men-deploy Web App sendiri, tempel URL `/exec`-nya di **Pengaturan → URL Web App Apps Script** lalu klik **Simpan & tes**. Tombol **Putuskan** mematikan URL bawaan di perangkat itu saja.
+
 > **Privasi:** `SHARE_PUBLIC = true` di `Code.gs` membuat setiap foto bisa dibuka lewat link (read-only) supaya thumbnail dan feed tampil di browser. Ubah ke `false` jika tidak ingin foto dibagikan lewat link.
 
-> **Keamanan URL:** URL Web App `/exec` berlaku seperti kata sandi — siapa pun yang memilikinya bisa mengunggah ke folder tujuan. Jangan commit URL itu ke repo. Skrip hanya mengizinkan baca/ubah/hapus untuk file yang berada di folder tujuan.
+> **Keamanan URL:** URL Web App `/exec` berlaku seperti kata sandi — siapa pun yang memilikinya bisa mengunggah ke folder tujuan. URL bawaan sengaja ditanam di aplikasi supaya semua perangkat langsung tersambung; jangan pakai folder yang berisi data sensitif. Skrip hanya mengizinkan baca/ubah/hapus untuk file yang berada di folder tujuan.
 
 > **Setelah mengubah kode skrip:** Deploy → Manage deployments → Edit (ikon pensil) → **New version** → Deploy. URL tetap sama.
 

@@ -3,7 +3,7 @@
  * Kamera, filter, efek, GPS, photo booth, Google Drive, feed.
  */
 
-import { settings } from './settings.js';
+import { settings, BUILTIN_SCRIPT_URL } from './settings.js';
 import { storage } from './storage.js';
 import {
   $, $$, icon, el, sleep, clamp, toast, openSheet, closeSheet,
@@ -2419,9 +2419,13 @@ function folderHintText() {
 }
 
 function scriptHintText() {
+  if (Drive.status === 'connecting') return 'Menghubungkan otomatis ke Apps Script…';
   if (Drive.status === 'error' && Drive.lastError) return Drive.lastError;
   if (Drive.connected && Drive.mode === 'script') {
     return 'Apps Script tersambung. Upload otomatis aktif tanpa OAuth Client ID.';
+  }
+  if (prefs.scriptUrl === BUILTIN_SCRIPT_URL) {
+    return 'URL bawaan sudah terpasang — semua perangkat otomatis terhubung tanpa mengisi apa pun.';
   }
   if (prefs.scriptUrl) return 'URL tersimpan. Klik Simpan & tes untuk memeriksa koneksi.';
   return 'Tanpa OAuth Client ID. Deploy skrip sekali, lalu tempel URL-nya di sini.';
@@ -2499,7 +2503,9 @@ async function connectDrive() {
     return false;
   }
 
-  if (scriptUrl !== (prefs.scriptUrl || '')) savePrefs({ scriptUrl });
+  if (scriptUrl !== (prefs.scriptUrl || '')) {
+    savePrefs({ scriptUrl, useBuiltinScript: Boolean(scriptUrl) });
+  }
   if (id !== (prefs.clientId || '')) savePrefs({ clientId: id });
 
   Drive.configure({
@@ -2796,7 +2802,7 @@ function bindEvents() {
     });
     if (!ok) return;
     Drive.disconnect();
-    savePrefs({ scriptUrl: '', clientId: '' });
+    savePrefs({ scriptUrl: '', clientId: '', useBuiltinScript: false });
     state.driveLoaded = false;
     state.feedLoaded = false;
     state.driveFiles = [];
