@@ -5,6 +5,7 @@
 
 import { getFilter } from './filters.js';
 import { embedGpsExif } from './exif.js';
+import { drawAnimation, drawAccessory, getAccessory } from './viral.js';
 
 export const MODE_RATIO = { photo: 3 / 4, square: 1, story: 9 / 16, wide: 16 / 9 };
 
@@ -520,6 +521,11 @@ export function renderPhotoCanvas({
   meta = {},
   mirror = false,
   maxEdge = DEFAULT_MAX_EDGE,
+  animation = 'none',
+  accessory = 'none',
+  accessoryX = 0.5,
+  accessoryY = null,
+  animTime = 0,
 }) {
   if (!video || !video.videoWidth) throw new Error('Kamera belum siap');
   const filter = getFilter(filterId);
@@ -530,6 +536,14 @@ export function renderPhotoCanvas({
 
   drawBase(ctx, video, size, filter, mirror);
   applyEffects(canvas, effects);
+  if (animation && animation !== 'none') drawAnimation(ctx, animation, size.w, size.h, animTime);
+  if (accessory && accessory !== 'none') {
+    const acc = getAccessory(accessory);
+    drawAccessory(ctx, accessory, size.w, size.h, {
+      x: accessoryX,
+      y: accessoryY ?? acc.y,
+    });
+  }
 
   const framed = applyFrame(canvas, frame, { ...meta, date: meta.date || new Date() });
   const out = framed.canvas;

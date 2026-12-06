@@ -11,6 +11,7 @@ import {
   formatBytes, downloadBlob, copyText,
 } from './ui.js';
 import { FILTERS, FILTER_GROUPS, getFilter, EFFECTS, FRAMES } from './filters.js';
+import { ANIMATED_FILTERS, ACCESSORIES, getAccessory, drawAnimation, drawAccessory } from './viral.js';
 import {
   MODE_RATIO, renderPhotoCanvas, capturePhoto, makeThumb, finishBooth,
   grabPreview, supportsCanvasFilter, BOOTH_THEMES,
@@ -37,6 +38,11 @@ const state = {
   facing: isMobile ? 'environment' : 'user',
   filterId: prefs.filterId,
   effects: [...prefs.effects],
+  animation: ANIMATED_FILTERS.some((item) => item.id === prefs.animation) ? prefs.animation : 'none',
+  accessory: ACCESSORIES.some((item) => item.id === prefs.accessory) ? prefs.accessory : 'none',
+  accessoryX: Number.isFinite(Number(prefs.accessoryX)) ? Number(prefs.accessoryX) : 0.5,
+  accessoryY: Number.isFinite(Number(prefs.accessoryY)) ? Number(prefs.accessoryY) : 0.2,
+  fullscreen: false,
   frame: prefs.frame,
   stamps: { ...prefs.stamps },
   grid: Boolean(prefs.grid),
@@ -102,6 +108,8 @@ function clamp1(n) {
 const $video = $('#video');
 const $viewfinder = $('#viewfinder');
 const $stage = $('#stage');
+const $app = $('#app');
+const $fxCanvas = $('#fxCanvas');
 const $filterTint = $('#filterTint');
 const $effectLayer = $('#effectLayer');
 const $framePreview = $('#framePreview');
@@ -140,6 +148,8 @@ const $driveCardSub = $('#driveCardSub');
 const $btnDriveConnect = $('#btnDriveConnect');
 const $btnDisconnect = $('#btnDisconnect');
 const $inputClientId = $('#inputClientId');
+const $inputFolderId = $('#inputFolderId');
+const $folderHint = $('#folderHint');
 const $originHint = $('#originHint');
 const $modal = $('#photoModal');
 const $modalImg = $('#modalImg');
@@ -161,11 +171,26 @@ function viewfinderRatio() {
 function layoutViewfinder() {
   const rect = $stage.getBoundingClientRect();
   if (rect.width < 60 || rect.height < 60) return;
+  const ratio = viewfinderRatio();
+  if (state.fullscreen) {
+    const availW = Math.max(120, rect.width);
+    const availH = Math.max(160, rect.height);
+    let w = availW;
+    let h = w / ratio;
+    if (h > availH) {
+      h = availH;
+      w = h * ratio;
+    }
+    $viewfinder.style.width = `${Math.round(w)}px`;
+    $viewfinder.style.height = `${Math.round(h)}px`;
+    $viewfinder.style.alignSelf = 'center';
+    resizeFxCanvas();
+    return;
+  }
   const rail = $stage.querySelector('.rail')?.getBoundingClientRect().width || 49;
   const gap = parseFloat(getComputedStyle($stage).gap) || 9;
   const availW = Math.max(120, rect.width - rail - gap);
   const availH = Math.max(160, rect.height);
-  const ratio = viewfinderRatio();
   let w = availW;
   let h = w / ratio;
   if (h > availH) {
@@ -175,6 +200,78 @@ function layoutViewfinder() {
   $viewfinder.style.width = `${Math.round(w)}px`;
   $viewfinder.style.height = `${Math.round(h)}px`;
   $viewfinder.style.alignSelf = 'center';
+  resizeFxCanvas();
+}
+
+/* ------------------------------------------------------------------ */
+/* Lapisan live: animasi + aksesori                                   */
+/* ------------------------------------------------------------------ */
+
+let fxRaf = 0;
+let fxLastDraw = 0;
+
+function fxActive() {
+  return state.animation !== 'none' || state.accessory !== 'none';
+}
+
+function resizeFxCanvas() {
+  if (!$fxCanvas) return;
+  const rect = $viewfinder.getBoundingClientRect();
+  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  const w = Math.max(1, Math.round(rect.width * dpr));
+  const h = Math.max(1, Math.round(rect.height * dpr));
+  if ($fxCanvas.width !== w || $fxCanvas.height !== h) {
+    $fxCanvas.width = w;
+    $fxCanvas.height = h;
+  }
+}
+
+function clearFxCanvas() {
+  if (!$fxCanvas) return;
+  const ctx = $fxCanvas.getContext('2d');
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.clearRect(0, 0, $fxCanvas.width, $fxCanvas.height);
+}
+
+function paintFx(now) {
+  if (!$fxCanvas) return;
+  resizeFxCanvas();
+  const ctx = $fxCanvas.getContext('2d');
+  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  const w = $fxCanvas.width / dpr;
+  const h = $fxCanvas.height / dpr;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, w, h);
+  if (w < 4 || h < 4) return;
+  if (state.animation !== 'none') drawAnimation(ctx, state.animation, w, h, now / 1000);
+  if (state.accessory !== 'none') {
+    drawAccessory(ctx, state.accessory, w, h, { x: state.accessoryX, y: state.accessoryY });
+  }
+}
+
+function fxTick(now) {
+  if (!fxActive() || state.tab !== 'camera') {
+    fxRaf = 0;
+    return;
+  }
+  if (!fxLastDraw || now - fxLastDraw >= 32) {
+    paintFx(now);
+    fxLastDraw = now;
+  }
+  fxRaf = requestAnimationFrame(fxTick);
+}
+
+function syncFxLoop() {
+  if (!fxActive() || state.tab !== 'camera') {
+    if (fxRaf) cancelAnimationFrame(fxRaf);
+    fxRaf = 0;
+    clearFxCanvas();
+    return;
+  }
+  if (!fxRaf) {
+    fxLastDraw = 0;
+    fxRaf = requestAnimationFrame(fxTick);
+  }
 }
 
 function updateCameraChrome() {
@@ -209,6 +306,13 @@ function updateCameraChrome() {
   $('#railTimerLabel').title = timerLabels[state.timer] || 'Timer';
   $('#effectCount').hidden = state.effects.length === 0;
   $('#effectCount').textContent = String(state.effects.length);
+
+  const viralCount = (state.animation !== 'none' ? 1 : 0) + (state.accessory !== 'none' ? 1 : 0);
+  $('#viralCount').hidden = viralCount === 0;
+  $('#viralCount').textContent = String(viralCount);
+  $('#btnViral').classList.toggle('is-on', viralCount > 0);
+  $fxCanvas.classList.toggle('is-drag', state.accessory !== 'none');
+  syncFxLoop();
 
   $video.classList.toggle('mirrored', state.mirror && state.facing === 'user');
   $btnGeo.classList.toggle('is-on', state.geoEnabled);
@@ -453,6 +557,229 @@ function selectFrame(id) {
 }
 
 /* ------------------------------------------------------------------ */
+/* Viral: filter animasi + aksesori                                   */
+/* ------------------------------------------------------------------ */
+
+let viralThumbRaf = 0;
+
+function drawAccessoryThumb(canvas, id) {
+  const ctx = canvas.getContext('2d');
+  const { width: w, height: h } = canvas;
+  ctx.clearRect(0, 0, w, h);
+  if (id === 'none') {
+    ctx.strokeStyle = 'rgba(255,255,255,0.42)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(w / 2, h / 2, w * 0.27, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(w * 0.32, h * 0.68);
+    ctx.lineTo(w * 0.68, h * 0.32);
+    ctx.stroke();
+    return;
+  }
+  drawAccessory(ctx, id, w, h, { x: 0.5, y: 0.55 });
+}
+
+function startViralThumbs() {
+  if (viralThumbRaf) return;
+  const sheet = $('#sheetViral');
+  const step = () => {
+    if (sheet.hidden) {
+      viralThumbRaf = 0;
+      return;
+    }
+    const t = performance.now() / 1000;
+    for (const canvas of $$('canvas[data-anim]', $('#animGrid'))) {
+      const ctx = canvas.getContext('2d');
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      if (canvas.dataset.anim !== 'none') {
+        drawAnimation(ctx, canvas.dataset.anim, canvas.width, canvas.height, t);
+      }
+    }
+    viralThumbRaf = requestAnimationFrame(step);
+  };
+  viralThumbRaf = requestAnimationFrame(step);
+}
+
+function buildViralSheet() {
+  const animGrid = $('#animGrid');
+  animGrid.textContent = '';
+  for (const item of ANIMATED_FILTERS) {
+    const thumb = el('canvas', {
+      class: 'viral-thumb',
+      width: 96,
+      height: 96,
+      dataset: { anim: item.id },
+    });
+    const tile = el(
+      'button',
+      {
+        class: `viral-tile${state.animation === item.id ? ' is-active' : ''}`,
+        type: 'button',
+        dataset: { anim: item.id },
+        title: item.desc,
+        onclick: () => selectAnimation(item.id),
+      },
+      thumb,
+      el('span', { text: item.name }),
+    );
+    animGrid.appendChild(tile);
+  }
+
+  const accGrid = $('#accessoryGrid');
+  accGrid.textContent = '';
+  for (const item of ACCESSORIES) {
+    const thumb = el('canvas', {
+      class: 'viral-thumb',
+      width: 96,
+      height: 96,
+      dataset: { acc: item.id },
+    });
+    drawAccessoryThumb(thumb, item.id);
+    const tile = el(
+      'button',
+      {
+        class: `viral-tile${state.accessory === item.id ? ' is-active' : ''}`,
+        type: 'button',
+        dataset: { acc: item.id },
+        title: item.desc,
+        onclick: () => selectAccessory(item.id),
+      },
+      thumb,
+      el('span', { text: item.name }),
+    );
+    accGrid.appendChild(tile);
+  }
+  startViralThumbs();
+}
+
+function selectAnimation(id) {
+  state.animation = id;
+  savePrefs({ animation: id });
+  for (const tile of $$('.viral-tile[data-anim]', $('#animGrid'))) {
+    tile.classList.toggle('is-active', tile.dataset.anim === id);
+  }
+  updateCameraChrome();
+}
+
+function selectAccessory(id) {
+  const acc = getAccessory(id);
+  state.accessory = id;
+  if (id !== 'none') {
+    state.accessoryX = 0.5;
+    state.accessoryY = acc.y ?? 0.2;
+  }
+  savePrefs({ accessory: id, accessoryX: state.accessoryX, accessoryY: state.accessoryY });
+  for (const tile of $$('.viral-tile[data-acc]', $('#accessoryGrid'))) {
+    tile.classList.toggle('is-active', tile.dataset.acc === id);
+  }
+  updateCameraChrome();
+}
+
+function resetAccessoryPosition() {
+  const acc = getAccessory(state.accessory);
+  state.accessoryX = 0.5;
+  state.accessoryY = acc.y ?? 0.2;
+  savePrefs({ accessoryX: state.accessoryX, accessoryY: state.accessoryY });
+  updateCameraChrome();
+  toast('Posisi aksesori direset', 'ok');
+}
+
+/* ------------------------------------------------------------------ */
+/* Geser aksesori di pratinjau                                        */
+/* ------------------------------------------------------------------ */
+
+let suppressViewfinderClick = 0;
+
+function setupAccessoryDrag() {
+  const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
+  const activePointers = new Set();
+  let drag = null;
+
+  $viewfinder.addEventListener('pointerdown', (event) => {
+    activePointers.add(event.pointerId);
+    if (activePointers.size > 1) {
+      drag = null;
+      return;
+    }
+    if (state.accessory === 'none' || state.tab !== 'camera' || !state.stream) return;
+    if (event.pointerType === 'mouse' && event.button !== 0) return;
+    if (event.target.closest('.camera-error, .cam-exit')) return;
+    const rect = $viewfinder.getBoundingClientRect();
+    if (rect.width < 2 || rect.height < 2) return;
+    drag = {
+      id: event.pointerId,
+      offsetX: state.accessoryX - (event.clientX - rect.left) / rect.width,
+      offsetY: state.accessoryY - (event.clientY - rect.top) / rect.height,
+      startX: event.clientX,
+      startY: event.clientY,
+      moved: false,
+    };
+  });
+
+  $viewfinder.addEventListener('pointermove', (event) => {
+    if (!drag || drag.id !== event.pointerId) return;
+    if (!drag.moved && Math.hypot(event.clientX - drag.startX, event.clientY - drag.startY) < 5) return;
+    drag.moved = true;
+    event.preventDefault();
+    $viewfinder.setPointerCapture?.(event.pointerId);
+    const rect = $viewfinder.getBoundingClientRect();
+    state.accessoryX = clamp(drag.offsetX + (event.clientX - rect.left) / rect.width, 0.06, 0.94);
+    state.accessoryY = clamp(drag.offsetY + (event.clientY - rect.top) / rect.height, 0.06, 0.92);
+    paintFx(performance.now());
+  });
+
+  const endDrag = (event) => {
+    activePointers.delete(event.pointerId);
+    if (!drag || drag.id !== event.pointerId) return;
+    if (drag.moved) {
+      suppressViewfinderClick = performance.now();
+      savePrefs({ accessoryX: state.accessoryX, accessoryY: state.accessoryY });
+    }
+    drag = null;
+  };
+  window.addEventListener('pointerup', endDrag);
+  window.addEventListener('pointercancel', endDrag);
+  window.addEventListener('blur', () => {
+    activePointers.clear();
+    drag = null;
+  });
+}
+
+/* ------------------------------------------------------------------ */
+/* Mode layar penuh                                                    */
+/* ------------------------------------------------------------------ */
+
+function setFullscreen(on, { request = true } = {}) {
+  const next = Boolean(on);
+  if (state.fullscreen === next) return;
+  state.fullscreen = next;
+  $app.classList.toggle('is-camfull', next);
+  document.body.classList.toggle('cam-full', next);
+  $('#btnFullscreen').setAttribute('aria-pressed', String(next));
+  $('#btnExitFull').hidden = !next;
+
+  if (next && request && $app.requestFullscreen && !document.fullscreenElement) {
+    $app.requestFullscreen().catch(() => {});
+  } else if (!next && !request && document.fullscreenElement) {
+    document.exitFullscreen().catch(() => {});
+  } else if (!next && document.fullscreenElement) {
+    document.exitFullscreen().catch(() => {});
+  }
+
+  requestAnimationFrame(() => {
+    layoutViewfinder();
+    paintFx(performance.now());
+  });
+}
+
+function toggleFullscreen() {
+  if (!state.fullscreen && state.tab !== 'camera') switchTab('camera');
+  setFullscreen(!state.fullscreen);
+}
+
+/* ------------------------------------------------------------------ */
 /* Booth UI                                                           */
 /* ------------------------------------------------------------------ */
 
@@ -515,6 +842,7 @@ function buildBoothSheet() {
 /* ------------------------------------------------------------------ */
 
 function switchTab(tab) {
+  if (tab !== 'camera' && state.fullscreen) setFullscreen(false);
   state.tab = tab;
   for (const screen of $$('.screen')) {
     screen.classList.toggle('is-active', screen.dataset.screen === tab);
@@ -535,6 +863,7 @@ function switchTab(tab) {
   if (tab !== 'camera' && state.boothActive) {
     // biarkan sesi berjalan; kembali ke kamera saat selesai
   }
+  syncFxLoop();
 }
 
 function switchGalleryTab(tab) {
@@ -805,6 +1134,11 @@ async function captureCurrent({ maxEdge = 2400 } = {}) {
     mode: state.mode === 'booth' ? 'photo' : state.mode,
     filterId: state.filterId,
     effects: state.effects,
+    animation: state.animation,
+    accessory: state.accessory,
+    accessoryX: state.accessoryX,
+    accessoryY: state.accessoryY,
+    animTime: performance.now() / 1000,
     frame: state.frame,
     stamps: state.stamps,
     meta,
@@ -831,6 +1165,8 @@ function shotRecord(result, meta, extra = {}) {
     mode: extra.mode || state.mode,
     frame: state.frame,
     effects: [...state.effects],
+    animation: state.animation,
+    accessory: state.accessory,
     stamps: { ...state.stamps },
     caption: '',
     lat: Number.isFinite(meta.lat) ? meta.lat : null,
@@ -1061,6 +1397,11 @@ async function runBoothSession() {
         mode: 'photo',
         filterId: state.filterId,
         effects: state.effects,
+        animation: state.animation,
+        accessory: state.accessory,
+        accessoryX: state.accessoryX,
+        accessoryY: state.accessoryY,
+        animTime: performance.now() / 1000,
         frame: 'none',
         stamps: { date: false, location: false, badge: false },
         meta: { ...meta, date: new Date() },
@@ -1276,7 +1617,7 @@ function driveConnectCard() {
     el('span', { class: 'status-ico' }, icon('drive')),
     el('h3', { text: 'Google Drive belum terhubung' }),
     el('p', {
-      text: 'Hubungkan Drive untuk melihat foto yang tersimpan di folder DriveCam dan mempostingnya ke feed.',
+      text: 'Hubungkan Drive untuk melihat foto yang tersimpan di folder tujuan dan mempostingnya ke feed.',
     }),
     el(
       'button',
@@ -1306,7 +1647,7 @@ function driveConnectCard() {
 async function renderDriveGallery() {
   const wrap = $galleryBody;
   wrap.textContent = '';
-  $gallerySub.textContent = 'Foto di folder DriveCam pada Google Drive';
+  $gallerySub.textContent = 'Foto di folder tujuan pada Google Drive';
 
   if (!Drive.connected) {
     wrap.appendChild(driveConnectCard());
@@ -1326,7 +1667,7 @@ async function renderDriveGallery() {
     el('small', {
       text: state.driveLoading
         ? 'Memuat…'
-        : `${state.driveFiles.length} file · ${Drive.folderUrl ? 'folder DriveCam' : ''}`,
+        : `${state.driveFiles.length} file · ${Drive.folderUrl ? `folder ${Drive.folderLabel}` : ''}`,
     }),
   );
   const links = el('div', { class: 'field-actions' });
@@ -1383,7 +1724,7 @@ async function renderDriveGallery() {
     wrap.appendChild(
       emptyState({
         iconName: 'drive',
-        title: 'Folder DriveCam kosong',
+        title: 'Folder tujuan kosong',
         text: 'Foto yang kamu ambil dengan upload otomatis akan muncul di sini.',
         action: { label: 'Buka kamera', onClick: () => switchTab('camera') },
       }),
@@ -1996,8 +2337,25 @@ async function updateStorageInfo() {
   }
 }
 
+function parseFolderId(value) {
+  const text = String(value || '').trim();
+  if (!text) return '';
+  const match = text.match(/\/folders\/([a-zA-Z0-9_-]+)/) || text.match(/[?&]id=([a-zA-Z0-9_-]+)/);
+  if (match) return match[1];
+  // Anggap ID mentah (tanpa spasi/slash).
+  return /^[a-zA-Z0-9_-]{10,}$/.test(text) ? text : '';
+}
+
+function folderHintText() {
+  const id = prefs.targetFolderId || '';
+  if (!id) return 'Tanpa folder tujuan, DriveCam otomatis membuat folder DriveCam di Drive-mu.';
+  return `Folder tujuan: ${id}. Folder harus dibagikan dengan akses Editor ke akun Google yang dipakai.`;
+}
+
 function syncSettingsUI() {
   $inputClientId.value = prefs.clientId || '';
+  $inputFolderId.value = prefs.targetFolderId || '';
+  $folderHint.textContent = folderHintText();
   $originHint.textContent = originHintText();
   const quality = Number(prefs.quality) || 0.92;
   $('#selectQuality').value = String(quality);
@@ -2022,7 +2380,7 @@ function onDriveState(snapshot) {
   const connected = status === 'on';
   $driveCardTitle.textContent = connected ? 'Google Drive terhubung' : 'Google Drive';
   $driveCardSub.textContent = connected
-    ? `Folder ${prefs.folderName || 'DriveCam'} · siap upload`
+    ? `Folder ${Drive.folderLabel} · siap upload`
     : status === 'connecting'
       ? 'Menunggu izin Google…'
       : status === 'error'
@@ -2045,7 +2403,7 @@ async function connectDrive() {
   if (id !== prefs.clientId) {
     savePrefs({ clientId: id });
   }
-  Drive.configure({ clientId: id, folderName: prefs.folderName || 'DriveCam' });
+  Drive.configure({ clientId: id, folderName: prefs.folderName || 'DriveCam', targetFolderId: prefs.targetFolderId || '' });
   if (Drive.connected) {
     toast('Google Drive sudah terhubung.', 'ok');
     return true;
@@ -2163,6 +2521,10 @@ function bindEvents() {
     buildFilterSheet(true);
     openSheet('sheetFilters');
   });
+  $('#btnViral').addEventListener('click', () => {
+    buildViralSheet();
+    openSheet('sheetViral');
+  });
   $('#btnEffects').addEventListener('click', () => {
     buildEffectSheet();
     openSheet('sheetEffects');
@@ -2171,6 +2533,14 @@ function bindEvents() {
     buildEffectSheet();
     openSheet('sheetEffects');
     setTimeout(() => $('#stampToggles').scrollIntoView({ block: 'center', behavior: 'smooth' }), 340);
+  });
+
+  $('#btnResetAccessory').addEventListener('click', resetAccessoryPosition);
+
+  $('#btnFullscreen').addEventListener('click', toggleFullscreen);
+  $('#btnExitFull').addEventListener('click', () => setFullscreen(false));
+  document.addEventListener('fullscreenchange', () => {
+    if (!document.fullscreenElement && state.fullscreen) setFullscreen(false, { request: false });
   });
 
   $('#btnBoothConfig').addEventListener('click', () => {
@@ -2216,6 +2586,26 @@ function bindEvents() {
   });
 
   $('#btnDriveConnect').addEventListener('click', connectDrive);
+  const saveFolderTarget = ({ announce = true } = {}) => {
+    const raw = $inputFolderId.value.trim();
+    const folderId = parseFolderId(raw);
+    if (raw && !folderId) {
+      toast('Link/ID folder tidak dikenali. Tempel link folder Drive atau ID-nya.', 'err');
+      return false;
+    }
+    savePrefs({ targetFolderId: folderId });
+    Drive.configure({
+      clientId: prefs.clientId || '',
+      folderName: prefs.folderName || 'DriveCam',
+      targetFolderId: folderId,
+    });
+    state.driveLoaded = false;
+    state.feedLoaded = false;
+    syncSettingsUI();
+    onDriveState({ status: Drive.status, connected: Drive.connected, folderId: Drive.folderId });
+    if (announce) toast(folderId ? 'Folder tujuan disimpan' : 'Folder otomatis DriveCam diaktifkan', 'ok');
+    return true;
+  };
   $('#btnSaveClientId').addEventListener('click', () => {
     const id = $inputClientId.value.trim();
     if (!id) {
@@ -2226,14 +2616,22 @@ function bindEvents() {
       toast('Client ID biasanya berakhiran .apps.googleusercontent.com', 'info', 4200);
     }
     savePrefs({ clientId: id });
-    Drive.configure({ clientId: id, folderName: prefs.folderName || 'DriveCam' });
-    onDriveState({ status: Drive.status, connected: Drive.connected, folderId: Drive.folderId });
-    toast('Client ID disimpan', 'ok');
+    Drive.configure({ clientId: id, folderName: prefs.folderName || 'DriveCam', targetFolderId: prefs.targetFolderId || '' });
+    saveFolderTarget({ announce: false });
+    toast('Pengaturan disimpan', 'ok');
   });
   $inputClientId.addEventListener('keydown', (event) => {
     if (event.key === 'Enter') {
       event.preventDefault();
       $('#btnSaveClientId').click();
+    }
+  });
+  $inputFolderId.addEventListener('change', () => saveFolderTarget());
+  $inputFolderId.addEventListener('keydown', (event) => {
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      saveFolderTarget();
+      $inputFolderId.blur();
     }
   });
 
@@ -2298,6 +2696,10 @@ function bindEvents() {
   });
 
   document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && state.fullscreen) {
+      setFullscreen(false);
+      return;
+    }
     if (event.key === 'Escape' && $modal.hidden && state.modal) {
       state.modal = null;
       clearTimeout(state.captionTimer);
@@ -2307,6 +2709,7 @@ function bindEvents() {
   $viewfinder.addEventListener('click', (event) => {
     if (!state.stream) return;
     if (event.target.closest('.camera-error')) return;
+    if (performance.now() - suppressViewfinderClick < 320) return;
     focusPulse();
   });
 
@@ -2334,14 +2737,16 @@ async function init() {
   bindEvents();
   watchGeo();
   setupGestures();
+  setupAccessoryDrag();
   updateGeoUI(geo.snapshot);
   updateCameraChrome();
   buildFilterSheet();
   buildEffectSheet();
   buildBoothSheet();
+  buildViralSheet();
 
   if (prefs.clientId) {
-    Drive.configure({ clientId: prefs.clientId, folderName: prefs.folderName || 'DriveCam' });
+    Drive.configure({ clientId: prefs.clientId, folderName: prefs.folderName || 'DriveCam', targetFolderId: prefs.targetFolderId || '' });
   }
   Drive.subscribe(onDriveState);
   syncSettingsUI();

@@ -5,8 +5,13 @@
 
 const API = 'https://www.googleapis.com/drive/v3';
 const UPLOAD = 'https://www.googleapis.com/upload/drive/v3/files';
-const SCOPE = 'https://www.googleapis.com/auth/drive.file';
+// Scope penuh diperlukan agar bisa menulis ke folder yang sudah ada (bukan buatan app).
+// drive.file hanya mengizinkan file/folder yang dibuat aplikasi sendiri.
+const SCOPE = 'https://www.googleapis.com/auth/drive';
 const FOLDER_KEY = 'drivecam.drive.folder.v1';
+const ONCE_KEY = 'drivecam.drive.once';
+const SCOPE_KEY = 'drivecam.drive.scope';
+const SCOPE_VERSION = 'drive-v2';
 
 const FILE_FIELDS =
   'id,name,mimeType,size,createdTime,modifiedTime,description,appProperties,thumbnailLink,' +
@@ -16,6 +21,8 @@ const listeners = new Set();
 
 let clientId = '';
 let folderName = 'DriveCam';
+let targetFolderId = '';
+let folderMeta = null;
 let accessToken = null;
 let expiresAt = 0;
 let status = 'off';
@@ -50,6 +57,10 @@ function oauthError(code, message) {
 }
 
 function loadStoredFolder() {
+  if (targetFolderId) {
+    folderId = targetFolderId;
+    return;
+  }
   try {
     const saved = JSON.parse(localStorage.getItem(FOLDER_KEY) || 'null');
     if (saved && saved.name === folderName && saved.id) {
@@ -70,6 +81,7 @@ function saveFolder(id) {
 function clearFolder() {
   folderId = '';
   folderPromise = null;
+  folderMeta = null;
   try {
     localStorage.removeItem(FOLDER_KEY);
   } catch {}
@@ -194,7 +206,7 @@ async function ensureToken(interactive = false) {
 
 function settingsConnectedOnce() {
   try {
-    return localStorage.getItem('drivecam.drive.once') === '1';
+    return localStorage.getItem(ONCE_KEY) === '1' && localStorage.getItem(SCOPE_KEY) === SCOPE_VERSION;
   } catch {
     return false;
   }
@@ -202,8 +214,13 @@ function settingsConnectedOnce() {
 
 function markConnectedOnce(value) {
   try {
-    if (value) localStorage.setItem('drivecam.drive.once', '1');
-    else localStorage.removeItem('drivecam.drive.once');
+    if (value) {
+      localStorage.setItem(ONCE_KEY, '1');
+      localStorage.setItem(SCOPE_KEY, SCOPE_VERSION);
+    } else {
+      localStorage.removeItem(ONCE_KEY);
+      localStorage.removeItem(SCOPE_KEY);
+    }
   } catch {}
 }
 
@@ -265,6 +282,32 @@ function sanitizeProperties(properties) {
 }
 
 async function ensureFolder() {
+  if (targetFolderId) {
+    const FOLDER_MIME = 'application/vnd.google-apps.folder';
+    if (folderId !== targetFolderId) {
+      folderId = targetFolderId;
+      folderMeta = null;
+    }
+    if (!folderMeta) {
+      try {
+        folderMeta = await api(`/files/${encodeURIComponent(targetFolderId)}?fields=id,name,mimeType`);
+      } catch (err) {
+        folderMeta = null;
+        if (err.status === 404) {
+          throw oauthError(
+            'FOLDER_NOT_FOUND',
+            'Folder Drive tujuan tidak ditemukan atau belum dibagikan ke akun Google yang dipakai. Pastikan folder dibagikan dengan akses Editor.',
+          );
+        }
+        throw err;
+      }
+      if (folderMeta?.mimeType && folderMeta.mimeType !== FOLDER_MIME) {
+        folderMeta = null;
+        throw oauthError('NOT_A_FOLDER', 'ID tujuan bukan sebuah folder Google Drive.');
+      }
+    }
+    return targetFolderId;
+  }
   if (!folderId) loadStoredFolder();
   if (folderId) return folderId;
   const q = `name='${escapeQuery(folderName)}' and mimeType='application/vnd.google-apps.folder' and 'root' in parents and trashed=false`;
@@ -273,6 +316,7 @@ async function ensureFolder() {
   );
   if (data?.files?.length) {
     saveFolder(data.files[0].id);
+    folderMeta = { id: data.files[0].id, name: data.files[0].name };
     return folderId;
   }
   const created = await api(`/files?fields=${encodeURIComponent('id,name')}`, {
@@ -280,6 +324,7 @@ async function ensureFolder() {
     body: { name: folderName, mimeType: 'application/vnd.google-apps.folder', parents: ['root'] },
   });
   saveFolder(created.id);
+  folderMeta = { id: created.id, name: created.name || folderName };
   return folderId;
 }
 
@@ -314,7 +359,7 @@ async function upload(blob, { name, description = '', properties = {}, mimeType 
   };
 
   let res = await send();
-  if (res.status === 404) {
+  if (res.status === 404 && !targetFolderId) {
     // Folder mungkin dihapus / dipindah. Buat ulang lalu coba sekali lagi.
     clearFolder();
     const fresh = await ensureFolder();
@@ -345,11 +390,18 @@ export const Drive = {
   get folderId() {
     return folderId;
   },
+  get targetFolderId() {
+    return targetFolderId;
+  },
+  get folderLabel() {
+    return folderMeta?.name || (targetFolderId ? 'Folder tujuan' : folderName);
+  },
   get clientId() {
     return clientId;
   },
   get folderUrl() {
-    return folderId ? `https://drive.google.com/drive/folders/${folderId}` : '';
+    const id = targetFolderId || folderId;
+    return id ? `https://drive.google.com/drive/folders/${id}` : '';
   },
 
   subscribe(fn) {
@@ -358,8 +410,10 @@ export const Drive = {
     return () => listeners.delete(fn);
   },
 
-  configure({ clientId: id, folderName: name }) {
+  configure({ clientId: id, folderName: name, targetFolderId: nextTarget }) {
     const nextId = (id || '').trim();
+    const nextTargetId = (nextTarget || '').trim();
+    const targetChanged = nextTargetId !== targetFolderId;
     if (nextId !== clientId) {
       client = null;
       accessToken = null;
@@ -370,7 +424,13 @@ export const Drive = {
     clientId = nextId;
     if (name && name !== folderName) {
       folderName = name.trim() || 'DriveCam';
-      clearFolder();
+      if (!nextTargetId) clearFolder();
+    }
+    if (targetChanged) {
+      targetFolderId = nextTargetId;
+      folderMeta = null;
+      folderId = targetFolderId;
+      folderPromise = null;
     }
     if (!folderId) loadStoredFolder();
   },
@@ -384,6 +444,7 @@ export const Drive = {
       markConnectedOnce(true);
       setStatus('on');
       await ensureFolder();
+      emit();
       return true;
     } catch (err) {
       setStatus('error');
@@ -397,6 +458,7 @@ export const Drive = {
       if (await ensureToken(false)) {
         setStatus('on');
         await ensureFolder();
+        emit();
         return true;
       }
     } catch (err) {
