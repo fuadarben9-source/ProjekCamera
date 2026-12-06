@@ -42,7 +42,7 @@ Setelah tersambung, setiap foto yang dijepret otomatis dikirim ke folder tujuan.
 
 > **Mengganti URL:** kalau kamu men-deploy Web App sendiri, tempel URL `/exec`-nya di **Pengaturan → URL Web App Apps Script** lalu klik **Simpan & tes**. Tombol **Putuskan** mematikan URL bawaan di perangkat itu saja.
 
-> **Privasi:** `SHARE_PUBLIC = true` di `Code.gs` membuat setiap foto bisa dibuka lewat link (read-only) supaya thumbnail dan feed tampil di browser. Ubah ke `false` jika tidak ingin foto dibagikan lewat link.
+> **Privasi:** `SHARE_PUBLIC = true` di `Code.gs` membuat setiap foto yang diunggah dan setiap postingan feed **publik lewat link** (read-only), bukan privat. Ini yang membuat thumbnail, feed, dan tombol Bagikan berfungsi. Kalau ada foto lama yang masih privat, buka **Pengaturan → Publikkan semua** untuk menjadikannya publik sekaligus.
 
 > **Keamanan URL:** URL Web App `/exec` berlaku seperti kata sandi — siapa pun yang memilikinya bisa mengunggah ke folder tujuan. URL bawaan sengaja ditanam di aplikasi supaya semua perangkat langsung tersambung; jangan pakai folder yang berisi data sensitif. Skrip hanya mengizinkan baca/ubah/hapus untuk file yang berada di folder tujuan.
 

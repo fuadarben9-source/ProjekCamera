@@ -147,6 +147,7 @@ const $driveCardTitle = $('#driveCardTitle');
 const $driveCardSub = $('#driveCardSub');
 const $btnDriveConnect = $('#btnDriveConnect');
 const $btnDisconnect = $('#btnDisconnect');
+const $btnPublishAll = $('#btnPublishAll');
 const $inputScriptUrl = $('#inputScriptUrl');
 const $inputClientId = $('#inputClientId');
 const $inputFolderId = $('#inputFolderId');
@@ -1301,6 +1302,17 @@ async function uploadShot(shot, { silent = false } = {}) {
       driveName: file.name,
       driveLink: file.webViewLink || `https://drive.google.com/file/d/${file.id}/view`,
     };
+    // Semua foto yang diunggah wajib bisa dibuka lewat link (bukan privat).
+    let isPublic = Boolean(Drive.permissionPublic(file));
+    if (!isPublic) {
+      try {
+        await Drive.makePublic(file.id);
+        isPublic = true;
+      } catch (err) {
+        console.warn('DriveCam: gagal menjadikan foto publik', err);
+      }
+    }
+    patch.public = isPublic;
     Object.assign(shot, patch);
     await storage.update(shot.id, patch);
     refreshLastThumb();
@@ -2097,6 +2109,25 @@ async function loadFeed({ force = false } = {}) {
     if (Drive.connected) {
       try {
         const files = await Drive.listPosted();
+        // Postingan feed harus publik. Foto lama yang masih privat dijadikan
+        // publik otomatis (maks. 20 per muat) supaya gambar + link bisa dibuka.
+        const privateFiles = files.filter((file) => !Drive.permissionPublic(file)).slice(0, 20);
+        for (const file of privateFiles) {
+          try {
+            await Drive.makePublic(file.id);
+            file.permissions = [{ id: 'anyone', type: 'anyone', role: 'reader' }];
+          } catch (err) {
+            console.warn('DriveCam: gagal menjadikan postingan publik', err);
+          }
+        }
+        for (const shot of state.shots) {
+          if (!shot.posted || !shot.driveFileId || shot.public) continue;
+          const match = files.find((file) => file.id === shot.driveFileId);
+          if (match && Drive.permissionPublic(match)) {
+            shot.public = true;
+            if (shot.id) storage.update(shot.id, { public: true }).catch(() => {});
+          }
+        }
         for (const file of files) {
           if (knownDriveIds.has(file.id)) continue;
           items.push({
@@ -2480,6 +2511,7 @@ function onDriveState(snapshot) {
   $btnDriveConnect.classList.toggle('btn-primary', !connected);
   $btnDriveConnect.disabled = status === 'connecting';
   $btnDisconnect.hidden = !(connected || Drive.configured);
+  if ($btnPublishAll) $btnPublishAll.hidden = !connected;
   if ($scriptHint) {
     $scriptHint.textContent = scriptHintText();
   }
@@ -2789,6 +2821,37 @@ function bindEvents() {
       event.preventDefault();
       saveFolderTarget();
       $inputFolderId.blur();
+    }
+  });
+
+  $('#btnPublishAll').addEventListener('click', async () => {
+    if (!Drive.connected) {
+      toast('Hubungkan Google Drive dulu di Pengaturan.', 'info');
+      return;
+    }
+    const btn = $('#btnPublishAll');
+    const label = btn.textContent;
+    btn.disabled = true;
+    btn.textContent = 'Mempublikkan…';
+    try {
+      const res = await Drive.publishAll();
+      toast(
+        res.failed
+          ? `${res.published} foto publik, ${res.failed} gagal. Cek izin folder di Drive.`
+          : `${res.published} foto sekarang publik (bisa dibuka lewat link).`,
+        res.failed ? 'info' : 'ok',
+        5500,
+      );
+      state.driveLoaded = false;
+      state.feedLoaded = false;
+      if (state.tab === 'gallery' && state.gtab === 'drive') loadDriveGallery({ force: true });
+      if (state.tab === 'feed') renderFeed();
+    } catch (err) {
+      console.warn('DriveCam: publishAll gagal', err);
+      toast(`Gagal mempublikkan: ${err.message}`, 'err', 5500);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = label;
     }
   });
 

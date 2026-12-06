@@ -798,6 +798,37 @@ export const Drive = {
     if (!res.ok && res.status !== 404) throw await parseError(res);
   },
 
+  async publishAll() {
+    if (scriptUrl) {
+      const info = await scriptCall('publishAll');
+      return { published: Number(info.published) || 0, failed: Number(info.failed) || 0 };
+    }
+    const all = [];
+    let pageToken = '';
+    let guard = 0;
+    do {
+      const page = await this.list({ pageToken, pageSize: 100 });
+      all.push(...(page.files || []));
+      pageToken = page.nextPageToken || '';
+      guard += 1;
+    } while (pageToken && guard < 10);
+    let published = 0;
+    let failed = 0;
+    for (const file of all) {
+      if (permissionPublic(file)) {
+        published += 1;
+        continue;
+      }
+      try {
+        await this.makePublic(file.id);
+        published += 1;
+      } catch {
+        failed += 1;
+      }
+    }
+    return { published, failed };
+  },
+
   thumbUrl,
   permissionPublic,
 };

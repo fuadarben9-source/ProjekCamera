@@ -64,6 +64,8 @@ function doPost(e) {
         return json(setPublic(req, true));
       case 'removePublic':
         return json(setPublic(req, false));
+      case 'publishAll':
+        return json(publishAll(req));
       default:
         return json({ ok: false, error: 'Action tidak dikenal: ' + (action || '(kosong)') });
     }
@@ -427,4 +429,30 @@ function setPublic(req, on) {
   }
 
   return { ok: true, id: id, public: !!on };
+}
+
+function publishAll(req) {
+  var folder = resolveFolder(req);
+  var files = folder.getFiles();
+  var published = 0;
+  var failed = 0;
+
+  while (files.hasNext()) {
+    var file = files.next();
+    if (file.getName() === META_NAME) continue;
+    if (!/^image\//.test(file.getMimeType())) continue;
+    try {
+      var access = file.getSharingAccess();
+      if (access === DriveApp.Access.ANYONE || access === DriveApp.Access.ANYONE_WITH_LINK) {
+        published += 1;
+        continue;
+      }
+      file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
+      published += 1;
+    } catch (err) {
+      failed += 1;
+    }
+  }
+
+  return { ok: true, published: published, failed: failed };
 }
