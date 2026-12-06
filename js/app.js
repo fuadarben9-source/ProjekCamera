@@ -1252,9 +1252,7 @@ async function takePhoto() {
     if (state.tab === 'gallery' && state.gtab === 'local') renderGallery();
     if (state.tab === 'feed') renderFeed();
     toast('Foto disimpan di galeri lokal', 'ok');
-    if (prefs.autoUpload && Drive.connected) {
-      uploadShot(shot, { silent: false });
-    }
+    if (prefs.autoUpload) autoUploadShot(shot);
   } catch (err) {
     console.warn('DriveCam: gagal mengambil foto', err);
     toast(err?.message || 'Gagal mengambil foto. Coba lagi.', 'err');
@@ -1313,6 +1311,32 @@ async function uploadShot(shot, { silent = false } = {}) {
     if (!silent) toast(`Upload Drive gagal: ${err.message}`, 'err');
     return null;
   }
+}
+
+let autoUploadQueue = Promise.resolve();
+let autoUploadHinted = false;
+
+function autoUploadShot(shot) {
+  autoUploadQueue = autoUploadQueue
+    .then(async () => {
+      if (!Drive.configured) {
+        if (!autoUploadHinted) {
+          autoUploadHinted = true;
+          toast('Foto tersimpan lokal. Upload otomatis belum aktif — pasang URL Web App di Pengaturan.', 'info', 5500);
+        }
+        return null;
+      }
+      if (!Drive.connected) {
+        const ok = await Drive.restore().catch(() => false);
+        if (!ok) return null;
+      }
+      return uploadShot(shot, { silent: false });
+    })
+    .catch((err) => {
+      console.warn('DriveCam: auto upload gagal', err);
+      return null;
+    });
+  return autoUploadQueue;
 }
 
 async function fetchDriveFile(fileId) {
@@ -1452,7 +1476,7 @@ async function runBoothSession() {
     state.feedLoaded = false;
     openPhotoModal(shot, 'local');
     toast('Photo booth selesai!', 'ok');
-    if (prefs.autoUpload && Drive.connected) uploadShot(shot, { silent: false });
+    if (prefs.autoUpload) autoUploadShot(shot);
   } catch (err) {
     console.warn('DriveCam: photo booth gagal', err);
     toast(err?.message || 'Photo booth gagal. Coba lagi.', 'err');
