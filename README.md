@@ -2,6 +2,8 @@
 
 Kamera web (tanpa build step) dengan filter ala iPhone Photographic Styles & Instagram, efek foto, stempel GPS, photo booth, galeri lokal, dan simpan/posting ke **Google Drive**.
 
+**Live demo:** https://fuadarben9-source.github.io/ProjekCamera/
+
 ```bash
 npm start        # http://localhost:4173
 npm run dev      # buka browser otomatis
@@ -34,6 +36,7 @@ DriveCam memakai OAuth 2.0 Google Identity Services dengan scope minimal **`driv
 4. Buat **Credentials → OAuth client ID → Web application**.
 5. Di **Authorized JavaScript origins**, tambahkan persis:
    - `http://localhost:4173` (untuk komputer)
+   - `https://fuadarben9-source.github.io` (untuk versi GitHub Pages)
    - origin HTTPS tunnel-mu (untuk HP, lihat bawah)
 6. Salin **Client ID** (`xxxxx.apps.googleusercontent.com`) ke DriveCam → Pengaturan → OAuth Client ID → **Simpan Client ID** → **Hubungkan**.
 
