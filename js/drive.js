@@ -33,6 +33,7 @@ let folderMeta = null;
 let accessToken = null;
 let expiresAt = 0;
 let status = 'off';
+let lastError = '';
 let folderId = '';
 let gisPromise = null;
 let client = null;
@@ -140,19 +141,37 @@ async function scriptCall(action, payload = {}, { timeout = 60000 } = {}) {
       aborted ? 'SCRIPT_TIMEOUT' : 'SCRIPT_NETWORK',
       aborted
         ? 'Web App Apps Script terlalu lama merespons. Coba lagi.'
-        : 'Gagal menghubungi Web App Apps Script. Pastikan deployment: Execute as "Me", Who has access "Anyone", dan URL berakhiran /exec. Jika baru mengubah kode, deploy ulang versi baru.',
+        : 'Gagal menghubungi Web App. Cek: (1) Code.gs sudah ditempel penuh dan punya fungsi doPost, (2) Who has access = "Anyone", (3) deployment memakai versi terbaru, (4) URL berakhiran /exec. Setelah diperbaiki: Deploy → Manage deployments → Edit → New version → Deploy.',
     );
   } finally {
     if (timer) clearTimeout(timer);
   }
 
-  let data;
+  if (/accounts\.google\.com/i.test(res.url || '')) {
+    throw oauthError(
+      'SCRIPT_ACCESS',
+      'Web App masih meminta login Google. Set "Who has access" ke "Anyone", lalu Deploy → Manage deployments → Edit → New version → Deploy.',
+    );
+  }
+
+  const raw = await res.text();
+  let data = null;
   try {
-    data = await res.json();
+    data = raw ? JSON.parse(raw) : null;
   } catch {
+    const missing = raw.match(/Fungsi skrip tidak ditemukan:\s*([A-Za-z0-9_]+)/i);
+    if (missing) {
+      throw oauthError(
+        'SCRIPT_NO_FUNCTION',
+        `Web App belum memuat fungsi ${missing[1]}. Tempel ulang seluruh isi apps-script/Code.gs di project itu, simpan, lalu Deploy → Manage deployments → Edit → New version → Deploy.`,
+      );
+    }
+    const bare = raw.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
     throw oauthError(
       'SCRIPT_BAD_RESPONSE',
-      'Web App Apps Script mengembalikan respons yang tidak dikenali. Biasanya karena ada error di skrip atau deployment belum memakai versi terbaru. Buka Executions di Apps Script untuk melihat detail.',
+      bare
+        ? `Web App mengembalikan halaman error: ${bare.slice(0, 180)}`
+        : 'Web App Apps Script mengembalikan respons kosong. Biasanya karena deployment belum memakai versi terbaru. Buka Executions di Apps Script untuk melihat detail.',
     );
   }
 
@@ -515,6 +534,9 @@ export const Drive = {
   get status() {
     return status;
   },
+  get lastError() {
+    return lastError;
+  },
   get mode() {
     if (scriptUrl) return 'script';
     if (clientId) return 'oauth';
@@ -590,6 +612,7 @@ export const Drive = {
   },
 
   async connect() {
+    lastError = '';
     if (scriptUrl) {
       setStatus('connecting');
       try {
@@ -599,6 +622,7 @@ export const Drive = {
         emit();
         return true;
       } catch (err) {
+        lastError = err?.message || 'Web App gagal dihubungi.';
         setStatus('error');
         throw err;
       }
@@ -617,12 +641,14 @@ export const Drive = {
       emit();
       return true;
     } catch (err) {
+      lastError = err?.message || 'Koneksi Google gagal.';
       setStatus('error');
       throw err;
     }
   },
 
   async restore() {
+    lastError = '';
     if (scriptUrl) {
       setStatus('connecting');
       try {
@@ -633,6 +659,7 @@ export const Drive = {
         return true;
       } catch (err) {
         console.warn('DriveCam: restore Apps Script gagal', err);
+        lastError = err?.message || 'Web App gagal dihubungi.';
         setStatus('error');
         return false;
       }
@@ -659,6 +686,7 @@ export const Drive = {
     expiresAt = 0;
     scriptUrl = '';
     scriptFolderLabel = '';
+    lastError = '';
     setStatus('off');
     markConnectedOnce(false);
     if (token && window.google?.accounts?.oauth2) {

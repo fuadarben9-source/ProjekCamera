@@ -2418,15 +2418,20 @@ function folderHintText() {
     : `Folder tujuan: ${id}. Folder harus dibagikan dengan akses Editor ke akun Google yang dipakai.`;
 }
 
+function scriptHintText() {
+  if (Drive.status === 'error' && Drive.lastError) return Drive.lastError;
+  if (Drive.connected && Drive.mode === 'script') {
+    return 'Apps Script tersambung. Upload otomatis aktif tanpa OAuth Client ID.';
+  }
+  if (prefs.scriptUrl) return 'URL tersimpan. Klik Simpan & tes untuk memeriksa koneksi.';
+  return 'Tanpa OAuth Client ID. Deploy skrip sekali, lalu tempel URL-nya di sini.';
+}
+
 function syncSettingsUI() {
   if ($inputScriptUrl) $inputScriptUrl.value = prefs.scriptUrl || '';
   $inputClientId.value = prefs.clientId || '';
   $inputFolderId.value = prefs.targetFolderId || '';
-  $scriptHint.textContent = Drive.connected && Drive.mode === 'script'
-    ? 'Apps Script tersambung. Upload otomatis aktif tanpa OAuth Client ID.'
-    : prefs.scriptUrl
-      ? 'URL tersimpan. Klik Simpan & tes untuk memeriksa koneksi.'
-      : 'Tanpa OAuth Client ID. Deploy skrip sekali, lalu tempel URL-nya di sini.';
+  $scriptHint.textContent = scriptHintText();
   $folderHint.textContent = folderHintText();
   $originHint.textContent = originHintText();
   const quality = Number(prefs.quality) || 0.92;
@@ -2472,11 +2477,7 @@ function onDriveState(snapshot) {
   $btnDriveConnect.disabled = status === 'connecting';
   $btnDisconnect.hidden = !(connected || Drive.configured);
   if ($scriptHint) {
-    $scriptHint.textContent = connected && scriptMode
-      ? 'Apps Script tersambung. Upload otomatis aktif tanpa OAuth Client ID.'
-      : prefs.scriptUrl
-        ? 'URL tersimpan. Klik Simpan & tes untuk memeriksa koneksi.'
-        : 'Tanpa OAuth Client ID. Deploy skrip sekali, lalu tempel URL-nya di sini.';
+    $scriptHint.textContent = scriptHintText();
   }
 }
 
