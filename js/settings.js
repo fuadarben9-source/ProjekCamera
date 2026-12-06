@@ -1,6 +1,7 @@
 const KEY = 'drivecam.settings.v1';
 
 const DEFAULTS = {
+  scriptUrl: '',
   clientId: '',
   folderName: 'DriveCam',
   targetFolderId: '1pkgDHdepdneg7JKLPuUw23F71WbQGbyd',

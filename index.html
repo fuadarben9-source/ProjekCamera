@@ -34,6 +34,7 @@
       <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 16.5V5"/><path d="m7 10 5-5 5 5"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></symbol>
       <symbol id="i-check" viewBox="0 0 24 24"><path d="m4 12.5 5 5L20 6"/></symbol>
       <symbol id="i-link" viewBox="0 0 24 24"><path d="M10.5 13.5a4 4 0 0 0 5.7 0l2.6-2.6a4 4 0 1 0-5.7-5.7l-1.5 1.5"/><path d="M13.5 10.5a4 4 0 0 0-5.7 0l-2.6 2.6a4 4 0 1 0 5.7 5.7l1.5-1.5"/></symbol>
+      <symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="12" rx="2"/><path d="M5 15h-.5A1.5 1.5 0 0 1 3 13.5v-9A1.5 1.5 0 0 1 4.5 3h9A1.5 1.5 0 0 1 15 4.5V5"/></symbol>
       <symbol id="i-drive" viewBox="0 0 24 24"><path d="M9.4 3h5.2l6.4 11.2-2.6 4.6H5.6l-2.6-4.6z"/><path d="M9.4 3 3 14.2M14.6 3l6.4 11.2M5.6 18.8l3.8-6.7h11.6"/></symbol>
       <symbol id="i-play" viewBox="0 0 24 24"><path d="M7 4.5v15l12-7.5z"/></symbol>
       <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.35-5.65"/><path d="M20 4v4.5h-4.5"/></symbol>
@@ -353,13 +354,31 @@
           <button class="btn btn-sm" id="btnDriveConnect" type="button">Hubungkan</button>
         </div>
         <label class="field">
-          <span class="field-label">OAuth Client ID</span>
-          <input type="text" id="inputClientId" autocomplete="off" spellcheck="false" placeholder="xxxxxxxx.apps.googleusercontent.com" />
+          <span class="field-label">URL Web App Apps Script</span>
+          <input type="text" id="inputScriptUrl" autocomplete="off" spellcheck="false" placeholder="https://script.google.com/macros/s/.../exec" />
         </label>
         <div class="field-actions">
-          <button class="btn btn-sm btn-ghost" id="btnSaveClientId" type="button">Simpan Client ID</button>
+          <button class="btn btn-sm btn-ghost" id="btnSaveScriptUrl" type="button">Simpan &amp; tes</button>
           <button class="btn btn-sm btn-ghost" id="btnDisconnect" type="button" hidden>Putuskan</button>
         </div>
+        <p class="field-hint" id="scriptHint">Tanpa OAuth Client ID. Deploy skrip sekali, lalu tempel URL-nya di sini.</p>
+        <details class="setup-details" open>
+          <summary>Cara membuat Web App Apps Script (2 menit)</summary>
+          <ol>
+            <li>Buka <a href="https://script.google.com/home/projects/create" target="_blank" rel="noopener">script.google.com</a> &rarr; <em>New project</em>.</li>
+            <li>Hapus isi <code>Code.gs</code>, tekan tombol <strong>Salin kode Apps Script</strong> di bawah, lalu tempel.</li>
+            <li><em>Deploy</em> &rarr; <em>New deployment</em> &rarr; pilih <em>Web app</em>.</li>
+            <li><em>Execute as</em>: <strong>Me</strong>. <em>Who has access</em>: <strong>Anyone</strong>.</li>
+            <li>Copy URL yang berakhiran <code>/exec</code>, tempel di kolom atas, lalu klik <strong>Simpan &amp; tes</strong>.</li>
+          </ol>
+          <div class="field-actions">
+            <button class="btn btn-sm btn-ghost" id="btnCopyScript" type="button">
+              <svg><use href="#i-copy"/></svg>Salin kode Apps Script
+            </button>
+            <a class="btn btn-sm btn-ghost" href="apps-script/Code.gs" target="_blank" rel="noopener">Lihat kode</a>
+          </div>
+          <p class="mini-note">Skrip menulis foto ke folder tujuan memakai akun Google yang men-deploy. Tidak ada Client ID, tidak ada popup izin. Foto diunggah sebagai link publik (read-only) supaya thumbnail dan feed tampil.</p>
+        </details>
         <label class="field">
           <span class="field-label">Folder tujuan Drive</span>
           <input type="text" id="inputFolderId" autocomplete="off" spellcheck="false" placeholder="Tempel link atau ID folder Google Drive" />
@@ -367,7 +386,15 @@
         <p class="field-hint" id="folderHint"></p>
         <p class="field-hint" id="originHint"></p>
         <details class="setup-details">
-          <summary>Cara membuat Client ID (2 menit)</summary>
+          <summary>Lanjutan: OAuth Client ID (opsional)</summary>
+          <p class="mini-note">Hanya perlu kalau kamu tidak memakai Apps Script. Mode Apps Script di atas lebih mudah dan otomatis.</p>
+          <label class="field">
+            <span class="field-label">OAuth Client ID</span>
+            <input type="text" id="inputClientId" autocomplete="off" spellcheck="false" placeholder="xxxxxxxx.apps.googleusercontent.com" />
+          </label>
+          <div class="field-actions">
+            <button class="btn btn-sm btn-ghost" id="btnSaveClientId" type="button">Simpan Client ID</button>
+          </div>
           <ol>
             <li>Buka <a href="https://console.cloud.google.com/projectcreate" target="_blank" rel="noopener">Google Cloud Console</a> &rarr; buat project.</li>
             <li>Aktifkan <a href="https://console.cloud.google.com/apis/library/drive.googleapis.com" target="_blank" rel="noopener">Google Drive API</a>.</li>

@@ -17,7 +17,7 @@ import {
   grabPreview, supportsCanvasFilter, BOOTH_THEMES,
 } from './render.js';
 import { geo } from './geolocation.js';
-import { Drive, hasSavedDriveSession } from './drive.js';
+import { Drive } from './drive.js';
 
 /* ------------------------------------------------------------------ */
 /* State                                                              */
@@ -147,8 +147,10 @@ const $driveCardTitle = $('#driveCardTitle');
 const $driveCardSub = $('#driveCardSub');
 const $btnDriveConnect = $('#btnDriveConnect');
 const $btnDisconnect = $('#btnDisconnect');
+const $inputScriptUrl = $('#inputScriptUrl');
 const $inputClientId = $('#inputClientId');
 const $inputFolderId = $('#inputFolderId');
+const $scriptHint = $('#scriptHint');
 const $folderHint = $('#folderHint');
 const $originHint = $('#originHint');
 const $modal = $('#photoModal');
@@ -857,7 +859,10 @@ function switchTab(tab) {
   }
   if (tab === 'gallery') {
     if (state.gtab === 'local') renderGallery();
-    else renderDriveGallery();
+    else {
+      renderDriveGallery();
+      loadDriveGallery();
+    }
   }
   if (tab === 'feed') renderFeed();
   if (tab !== 'camera' && state.boothActive) {
@@ -874,7 +879,10 @@ function switchGalleryTab(tab) {
     btn.setAttribute('aria-selected', String(active));
   }
   if (tab === 'local') renderGallery();
-  else renderDriveGallery();
+  else {
+    renderDriveGallery();
+    loadDriveGallery();
+  }
 }
 
 function applyMode(mode) {
@@ -1285,6 +1293,9 @@ async function uploadShot(shot, { silent = false } = {}) {
         coords: shot.coordsText || '',
         kind: shot.kind || 'photo',
         posted: 'false',
+        caption: shot.caption || '',
+        width: shot.width || '',
+        height: shot.height || '',
       },
     });
     const patch = {
@@ -1341,6 +1352,16 @@ async function postShot(shot, { posted = true } = {}) {
     }
     shot.posted = posted;
     if (shot.id) await storage.update(shot.id, { posted, public: shot.public, caption: shot.caption || '' });
+    // Sinkronkan foto lokal yang memakai file Drive yang sama (mis. diposting dari galeri Drive).
+    for (const local of state.shots) {
+      if (!local.driveFileId || local.driveFileId !== shot.driveFileId || local === shot) continue;
+      local.posted = posted;
+      local.public = shot.public;
+      if (typeof shot.caption === 'string') local.caption = shot.caption;
+      if (local.id) {
+        await storage.update(local.id, { posted, public: local.public, caption: local.caption || '' });
+      }
+    }
     state.driveFiles = state.driveFiles.map((file) =>
       file.id === shot.driveFileId
         ? { ...file, appProperties: { ...(file.appProperties || {}), posted: posted ? 'true' : 'false' } }
@@ -1617,7 +1638,7 @@ function driveConnectCard() {
     el('span', { class: 'status-ico' }, icon('drive')),
     el('h3', { text: 'Google Drive belum terhubung' }),
     el('p', {
-      text: 'Hubungkan Drive untuk melihat foto yang tersimpan di folder tujuan dan mempostingnya ke feed.',
+      text: 'Tempel URL Web App Apps Script di Pengaturan untuk upload otomatis tanpa OAuth Client ID. Foto akan masuk ke folder tujuan Drive.',
     }),
     el(
       'button',
@@ -1639,7 +1660,7 @@ function driveConnectCard() {
         type: 'button',
         onclick: () => openSheet('sheetSettings'),
       },
-      document.createTextNode('Atur Client ID'),
+      document.createTextNode('Buka Pengaturan'),
     ),
   );
 }
@@ -1651,7 +1672,7 @@ async function renderDriveGallery() {
 
   if (!Drive.connected) {
     wrap.appendChild(driveConnectCard());
-    if (hasSavedDriveSession() && prefs.clientId) {
+    if (Drive.configured && Drive.status !== 'connecting') {
       Drive.restore().then((ok) => {
         if (ok && state.gtab === 'drive') {
           loadDriveGallery();
@@ -2039,15 +2060,14 @@ async function loadFeed({ force = false } = {}) {
     const items = [];
     const knownDriveIds = new Set();
     for (const shot of state.shots) {
+      if (!shot.posted) continue;
       if (shot.driveFileId) knownDriveIds.add(shot.driveFileId);
-      if (shot.posted) {
-        items.push({
-          key: `local:${shot.id}`,
-          source: 'local',
-          shot,
-          date: new Date(shot.date || shot.createdAt),
-        });
-      }
+      items.push({
+        key: `local:${shot.id}`,
+        source: 'local',
+        shot,
+        date: new Date(shot.date || shot.createdAt),
+      });
     }
 
     if (Drive.connected) {
@@ -2314,6 +2334,12 @@ async function deletePhoto(shot, source) {
 /* ------------------------------------------------------------------ */
 
 function originHintText() {
+  if (Drive.mode === 'script' || prefs.scriptUrl) {
+    return 'Mode Apps Script aktif: upload otomatis tanpa OAuth Client ID. Foto dikirim ke Web App Apps Script milikmu.';
+  }
+  if (!prefs.clientId) {
+    return 'Mode Apps Script tidak perlu Client ID atau origin. Kamera di HP tetap butuh HTTPS.';
+  }
   const origin = location.origin;
   const local = location.hostname === 'localhost' || location.hostname === '127.0.0.1';
   return (
@@ -2346,15 +2372,37 @@ function parseFolderId(value) {
   return /^[a-zA-Z0-9_-]{10,}$/.test(text) ? text : '';
 }
 
+function validScriptUrl(value) {
+  try {
+    const url = new URL(String(value || '').trim());
+    return /^https?:$/.test(url.protocol);
+  } catch {
+    return false;
+  }
+}
+
 function folderHintText() {
   const id = prefs.targetFolderId || '';
-  if (!id) return 'Tanpa folder tujuan, DriveCam otomatis membuat folder DriveCam di Drive-mu.';
-  return `Folder tujuan: ${id}. Folder harus dibagikan dengan akses Editor ke akun Google yang dipakai.`;
+  const scriptMode = Drive.mode === 'script' || Boolean(prefs.scriptUrl);
+  if (!id) {
+    return scriptMode
+      ? 'Tanpa folder tujuan, skrip Apps Script membuat folder DriveCam di Drive akun yang men-deploy.'
+      : 'Tanpa folder tujuan, DriveCam otomatis membuat folder DriveCam di Drive-mu.';
+  }
+  return scriptMode
+    ? `Folder tujuan: ${id}. Folder harus bisa diakses (Editor) oleh akun Google yang men-deploy Apps Script.`
+    : `Folder tujuan: ${id}. Folder harus dibagikan dengan akses Editor ke akun Google yang dipakai.`;
 }
 
 function syncSettingsUI() {
+  if ($inputScriptUrl) $inputScriptUrl.value = prefs.scriptUrl || '';
   $inputClientId.value = prefs.clientId || '';
   $inputFolderId.value = prefs.targetFolderId || '';
+  $scriptHint.textContent = Drive.connected && Drive.mode === 'script'
+    ? 'Apps Script tersambung. Upload otomatis aktif tanpa OAuth Client ID.'
+    : prefs.scriptUrl
+      ? 'URL tersimpan. Klik Simpan & tes untuk memeriksa koneksi.'
+      : 'Tanpa OAuth Client ID. Deploy skrip sekali, lalu tempel URL-nya di sini.';
   $folderHint.textContent = folderHintText();
   $originHint.textContent = originHintText();
   const quality = Number(prefs.quality) || 0.92;
@@ -2369,6 +2417,7 @@ function syncSettingsUI() {
 
 function onDriveState(snapshot) {
   const status = snapshot.status;
+  const scriptMode = Drive.mode === 'script';
   const label = $driveStatus.querySelector('.drive-label');
   const stateName = status === 'on' ? 'on' : status === 'connecting' ? 'busy' : status === 'error' ? 'error' : 'off';
   $driveStatus.dataset.state = stateName;
@@ -2382,43 +2431,82 @@ function onDriveState(snapshot) {
   $driveCardSub.textContent = connected
     ? `Folder ${Drive.folderLabel} · siap upload`
     : status === 'connecting'
-      ? 'Menunggu izin Google…'
+      ? scriptMode
+        ? 'Menguji Web App Apps Script…'
+        : 'Menunggu izin Google…'
       : status === 'error'
-        ? 'Koneksi gagal — coba lagi'
+        ? scriptMode
+          ? 'Web App gagal — cek URL & deployment'
+          : 'Koneksi gagal — coba lagi'
         : 'Belum terhubung';
-  $btnDriveConnect.textContent = connected ? 'Tersambung' : status === 'connecting' ? 'Menyambung…' : 'Hubungkan';
+  $btnDriveConnect.textContent = connected
+    ? 'Tersambung'
+    : status === 'connecting'
+      ? 'Menguji…'
+      : 'Hubungkan';
   $btnDriveConnect.classList.toggle('btn-primary', !connected);
   $btnDriveConnect.disabled = status === 'connecting';
-  $btnDisconnect.hidden = !(connected || hasSavedDriveSession());
+  $btnDisconnect.hidden = !(connected || Drive.configured);
+  if ($scriptHint) {
+    $scriptHint.textContent = connected && scriptMode
+      ? 'Apps Script tersambung. Upload otomatis aktif tanpa OAuth Client ID.'
+      : prefs.scriptUrl
+        ? 'URL tersimpan. Klik Simpan & tes untuk memeriksa koneksi.'
+        : 'Tanpa OAuth Client ID. Deploy skrip sekali, lalu tempel URL-nya di sini.';
+  }
 }
 
 async function connectDrive() {
+  const scriptUrl = $inputScriptUrl?.value.trim() || '';
   const id = $inputClientId.value.trim();
-  if (!id) {
+
+  if (!scriptUrl && !id) {
     openSheet('sheetSettings');
-    $inputClientId.focus();
-    toast('Isi OAuth Client ID dulu ya.', 'info');
+    if ($inputScriptUrl) $inputScriptUrl.focus();
+    else $inputClientId.focus();
+    toast('Tempel URL Web App Apps Script dulu ya. Tidak perlu OAuth Client ID.', 'info', 4500);
     return false;
   }
-  if (id !== prefs.clientId) {
-    savePrefs({ clientId: id });
+  if (scriptUrl && !validScriptUrl(scriptUrl)) {
+    openSheet('sheetSettings');
+    $inputScriptUrl.focus();
+    toast('URL Web App tidak valid. Tempel URL deployment yang berakhiran /exec.', 'err', 4500);
+    return false;
   }
-  Drive.configure({ clientId: id, folderName: prefs.folderName || 'DriveCam', targetFolderId: prefs.targetFolderId || '' });
-  if (Drive.connected) {
-    toast('Google Drive sudah terhubung.', 'ok');
-    return true;
-  }
+
+  if (scriptUrl !== (prefs.scriptUrl || '')) savePrefs({ scriptUrl });
+  if (id !== (prefs.clientId || '')) savePrefs({ clientId: id });
+
+  Drive.configure({
+    clientId: prefs.clientId || '',
+    scriptUrl: prefs.scriptUrl || '',
+    folderName: prefs.folderName || 'DriveCam',
+    targetFolderId: prefs.targetFolderId || '',
+  });
+
   try {
+    if (Drive.mode !== 'script' && Drive.connected) {
+      toast('Google Drive sudah terhubung.', 'ok');
+      return true;
+    }
+    // Mode Apps Script selalu dites ulang supaya URL/deployment yang salah langsung ketahuan.
     await Drive.connect();
-    toast('Google Drive terhubung. Foto baru akan diunggah otomatis.', 'ok');
+    toast(
+      Drive.mode === 'script'
+        ? 'Apps Script tersambung! Foto baru akan diunggah otomatis ke Drive.'
+        : 'Google Drive terhubung. Foto baru akan diunggah otomatis.',
+      'ok',
+    );
     state.driveLoaded = false;
     state.feedLoaded = false;
+    syncSettingsUI();
     if (state.tab === 'gallery' && state.gtab === 'drive') loadDriveGallery({ force: true });
     if (state.tab === 'feed') renderFeed();
     return true;
   } catch (err) {
-    console.warn('DriveCam: connect gagal', err);
-    toast(err?.message || 'Gagal terhubung ke Google Drive.', 'err');
+    console.warn('DriveCam: connect Drive gagal', err);
+    toast(err?.message || 'Gagal terhubung ke Google Drive.', 'err', 6500);
+    syncSettingsUI();
     return false;
   }
 }
@@ -2596,6 +2684,7 @@ function bindEvents() {
     savePrefs({ targetFolderId: folderId });
     Drive.configure({
       clientId: prefs.clientId || '',
+      scriptUrl: prefs.scriptUrl || '',
       folderName: prefs.folderName || 'DriveCam',
       targetFolderId: folderId,
     });
@@ -2606,6 +2695,38 @@ function bindEvents() {
     if (announce) toast(folderId ? 'Folder tujuan disimpan' : 'Folder otomatis DriveCam diaktifkan', 'ok');
     return true;
   };
+  $('#btnSaveScriptUrl').addEventListener('click', async () => {
+    const url = $inputScriptUrl.value.trim();
+    if (!url) {
+      toast('URL Web App masih kosong. Tempel URL deployment /exec.', 'err');
+      $inputScriptUrl.focus();
+      return;
+    }
+    if (!validScriptUrl(url)) {
+      toast('URL tidak valid. Tempel URL lengkap dari Apps Script (berakhiran /exec).', 'err', 4500);
+      $inputScriptUrl.focus();
+      return;
+    }
+    await connectDrive();
+  });
+  $inputScriptUrl.addEventListener('keydown', (event) => {
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      $('#btnSaveScriptUrl').click();
+    }
+  });
+  $('#btnCopyScript').addEventListener('click', async () => {
+    try {
+      const res = await fetch('apps-script/Code.gs', { cache: 'no-store' });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const ok = await copyText(await res.text());
+      if (!ok) throw new Error('Clipboard ditolak browser');
+      toast('Kode Apps Script disalin. Tempel di Code.gs.', 'ok', 4200);
+    } catch (err) {
+      console.warn('DriveCam: gagal menyalin kode Apps Script', err);
+      toast('Gagal menyalin otomatis. Buka apps-script/Code.gs lalu salin manual.', 'err', 5000);
+    }
+  });
   $('#btnSaveClientId').addEventListener('click', () => {
     const id = $inputClientId.value.trim();
     if (!id) {
@@ -2616,7 +2737,12 @@ function bindEvents() {
       toast('Client ID biasanya berakhiran .apps.googleusercontent.com', 'info', 4200);
     }
     savePrefs({ clientId: id });
-    Drive.configure({ clientId: id, folderName: prefs.folderName || 'DriveCam', targetFolderId: prefs.targetFolderId || '' });
+    Drive.configure({
+      clientId: id,
+      scriptUrl: prefs.scriptUrl || '',
+      folderName: prefs.folderName || 'DriveCam',
+      targetFolderId: prefs.targetFolderId || '',
+    });
     saveFolderTarget({ announce: false });
     toast('Pengaturan disimpan', 'ok');
   });
@@ -2638,12 +2764,14 @@ function bindEvents() {
   $('#btnDisconnect').addEventListener('click', async () => {
     const { ok } = await confirmAction({
       title: 'Putuskan Google Drive?',
-      message: 'Foto di Drive tetap aman. Kamu bisa menghubungkan lagi kapan saja.',
+      message:
+        'Upload otomatis dan akses Drive di perangkat ini akan dimatikan. Foto yang sudah ada di Drive tetap aman.',
       okText: 'Putuskan',
       danger: true,
     });
     if (!ok) return;
     Drive.disconnect();
+    savePrefs({ scriptUrl: '', clientId: '' });
     state.driveLoaded = false;
     state.feedLoaded = false;
     state.driveFiles = [];
@@ -2745,11 +2873,18 @@ async function init() {
   buildBoothSheet();
   buildViralSheet();
 
-  if (prefs.clientId) {
-    Drive.configure({ clientId: prefs.clientId, folderName: prefs.folderName || 'DriveCam', targetFolderId: prefs.targetFolderId || '' });
+  if (prefs.scriptUrl || prefs.clientId) {
+    Drive.configure({
+      clientId: prefs.clientId || '',
+      scriptUrl: prefs.scriptUrl || '',
+      folderName: prefs.folderName || 'DriveCam',
+      targetFolderId: prefs.targetFolderId || '',
+    });
   }
   Drive.subscribe(onDriveState);
   syncSettingsUI();
+
+  const restorePromise = Drive.configured ? Drive.restore() : null;
 
   await loadShots();
   updateStorageInfo();
@@ -2757,11 +2892,12 @@ async function init() {
   await startCamera();
   updateStorageInfo();
 
-  if (hasSavedDriveSession() && prefs.clientId) {
-    Drive.restore().then((ok) => {
+  if (restorePromise) {
+    restorePromise.then((ok) => {
       if (ok) {
         state.driveLoaded = false;
         state.feedLoaded = false;
+        syncSettingsUI();
       }
     });
   }

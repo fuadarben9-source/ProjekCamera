@@ -25,32 +25,40 @@ Butuh Node.js 18+. Tidak ada dependency yang perlu di-install.
 - **Feed** — foto Drive yang ditandai `posted` tampil sebagai kartu postingan; bisa like, bagikan link publik, dan hapus.
 - **Preview** — unduh, upload, posting/lepas posting, ubah caption, buka di Drive, hapus.
 
-## Menyiapkan Google Drive (sekali saja)
+## Upload otomatis ke Google Drive (tanpa OAuth Client ID)
 
-DriveCam memakai OAuth 2.0 Google Identity Services dengan scope **`https://www.googleapis.com/auth/drive`**. Scope penuh ini diperlukan karena foto diunggah ke **folder tujuan yang sudah ada** (bukan folder buatan aplikasi); scope `drive.file` tidak bisa menulis ke folder yang tidak dibuat aplikasi. Aplikasi hanya melakukan operasi upload/baca/hapus pada folder tujuan yang kamu tentukan.
+DriveCam mengunggah foto lewat **Google Apps Script Web App**. Kamu hanya perlu men-deploy skrip sekali — tidak ada Client ID, OAuth consent screen, atau popup izin.
 
-1. Buka [Google Cloud Console](https://console.cloud.google.com/) → buat project.
-2. Aktifkan [Google Drive API](https://console.cloud.google.com/apis/library/drive.googleapis.com).
-3. Isi **OAuth consent screen**:
-   - User type: **External**
-   - Tambahkan emailmu sebagai **Test user**
-   - Scope: `.../auth/drive`
-4. Buat **Credentials → OAuth client ID → Web application**.
-5. Di **Authorized JavaScript origins**, tambahkan persis:
-   - `http://localhost:4173` (untuk komputer)
-   - `https://fuadarben9-source.github.io` (untuk versi GitHub Pages)
-   - origin HTTPS tunnel-mu (untuk HP, lihat bawah)
-6. Salin **Client ID** (`xxxxx.apps.googleusercontent.com`) ke DriveCam → Pengaturan → OAuth Client ID → **Simpan Client ID** → **Hubungkan**.
+1. Buka [script.google.com](https://script.google.com/home/projects/create) → **New project**.
+2. Hapus isi `Code.gs`, lalu tempel seluruh isi [`apps-script/Code.gs`](apps-script/Code.gs). Di aplikasi, buka **Pengaturan → Salin kode Apps Script** untuk menyalinnya otomatis.
+3. Klik **Deploy → New deployment → Web app**.
+   - **Execute as**: `Me`
+   - **Who has access**: `Anyone`
+4. Copy URL deployment yang berakhiran `/exec`.
+5. Buka DriveCam → **Pengaturan** → tempel URL di **URL Web App Apps Script** → **Simpan & tes**.
+6. Pastikan folder tujuan `1pkgDHdepdneg7JKLPuUw23F71WbQGbyd` bisa diakses (**Editor**) oleh akun Google yang men-deploy skrip. Kalau tidak, kosongkan kolom folder agar skrip membuat folder `DriveCam` sendiri.
+
+Setelah tersambung, setiap foto yang dijepret otomatis dikirim ke folder tujuan. Skrip menyimpan caption, status `posted`, filter, dan koordinat GPS di file metadata `_drivecam-meta.json` di dalam folder tersebut.
+
+> **Privasi:** `SHARE_PUBLIC = true` di `Code.gs` membuat setiap foto bisa dibuka lewat link (read-only) supaya thumbnail dan feed tampil di browser. Ubah ke `false` jika tidak ingin foto dibagikan lewat link.
+
+> **Keamanan URL:** URL Web App `/exec` berlaku seperti kata sandi — siapa pun yang memilikinya bisa mengunggah ke folder tujuan. Jangan commit URL itu ke repo. Skrip hanya mengizinkan baca/ubah/hapus untuk file yang berada di folder tujuan.
+
+> **Setelah mengubah kode skrip:** Deploy → Manage deployments → Edit (ikon pensil) → **New version** → Deploy. URL tetap sama.
+
+### OAuth Client ID (opsional)
+
+Kalau kamu tidak memakai Apps Script dan ingin upload langsung dari browser, buka bagian **Lanjutan: OAuth Client ID** di Pengaturan. Mode ini memerlukan Google Cloud project, scope `https://www.googleapis.com/auth/drive`, dan origin aplikasi yang didaftarkan di *Authorized JavaScript origins* (`http://localhost:4173`, `https://fuadarben9-source.github.io`, atau origin tunnel HTTPS-mu).
 
 ### Folder tujuan
 
 Secara default DriveCam mengunggah ke folder dengan ID `1pkgDHdepdneg7JKLPuUw23F71WbQGbyd` (link yang diberikan). Kamu bisa menggantinya di Pengaturan → **Folder tujuan Drive** dengan menempel link folder (mis. `https://drive.google.com/drive/folders/XXXX`) atau ID-nya.
 
-Syarat: folder harus **dibagikan dengan akses Editor** ke akun Google yang dipakai di aplikasi. Jika folder hanya bisa dilihat, upload akan gagal dengan pesan izin.
+Syarat mode Apps Script: folder harus bisa diakses (**Editor**) oleh akun Google yang men-deploy skrip. Syarat mode OAuth: folder harus dibagikan **Editor** ke akun Google yang dipakai di aplikasi.
 
-> Jika kolom folder tujuan dikosongkan, DriveCam otomatis membuat folder **`DriveCam`** di root Drive-mu.
+> Jika kolom folder tujuan dikosongkan, DriveCam / skrip otomatis membuat folder **`DriveCam`**.
 
-> Jika muncul error “Google Drive API belum diaktifkan”, ulangi langkah 2. Jika popup diblokir, izinkan popup untuk `localhost:4173`.
+> Jika muncul error “Google Drive API belum diaktifkan” pada mode OAuth, aktifkan Drive API di Google Cloud. Jika popup diblokir, izinkan popup untuk `localhost:4173`.
 
 ## Membuka dari HP
 
@@ -66,14 +74,16 @@ cloudflared tunnel --url http://localhost:4173
 ngrok http 4173
 ```
 
-Buka URL **HTTPS** hasil tunnel di HP, lalu tambahkan origin HTTPS itu ke Authorized JavaScript origins Google Cloud. GPS juga butuh HTTPS di iOS.
+Buka URL **HTTPS** hasil tunnel di HP. Mode Apps Script tidak perlu mendaftarkan origin apa pun; mode OAuth perlu menambahkan origin HTTPS itu ke Authorized JavaScript origins Google Cloud. GPS juga butuh HTTPS di iOS.
 
 ## Cara kerja penyimpanan
 
 1. Foto dirender ke canvas → JPEG.
 2. EXIF GPS/tanggal disisipkan ke file (jika diaktifkan).
 3. Blob + thumbnail disimpan ke IndexedDB.
-4. Jika Drive terhubung dan **Upload otomatis** aktif, file diunggah ke folder tujuan (default `1pkgDHdepdneg7JKLPuUw23F71WbQGbyd`) dengan `appProperties` (`takenAt`, `place`, `coords`, `filter`, `posted`).
+4. Jika Drive terhubung dan **Upload otomatis** aktif, file dikirim ke folder tujuan (default `1pkgDHdepdneg7JKLPuUw23F71WbQGbyd`).
+   - **Mode Apps Script** — browser mengirim base64 ke Web App; skrip yang menulis file + metadata (`takenAt`, `place`, `coords`, `filter`, `posted`) ke Drive.
+   - **Mode OAuth** — browser memakai Drive REST v3 dengan `appProperties`.
 5. **Posting ke Feed** menandai `posted=true`, mengisi deskripsi, dan menambahkan izin publik `anyone reader` supaya link Drive bisa dibagikan.
 6. Feed menggabungkan postingan lokal + file Drive ber-`posted=true` (tanpa duplikat).
 
@@ -85,8 +95,9 @@ Caption di preview disimpan lokal dan ke deskripsi file Drive (debounce ±0,5 de
 index.html            markup + ikon SVG
 styles.css            UI gelap mobile-first
 server.js             static server (port 4173)
+apps-script/Code.gs   Web App Google Apps Script (upload ke Drive)
 js/app.js             state, kamera, capture, galeri, feed, booth, settings
-js/drive.js           OAuth GIS + REST Drive v3
+js/drive.js           Apps Script Web App + OAuth GIS / REST Drive v3
 js/render.js          pipeline canvas: filter, efek, bingkai, stempel, booth
 js/exif.js            penulis EXIF GPS (APP1/TIFF)
 js/geolocation.js     watchPosition + reverse geocode
@@ -101,6 +112,8 @@ js/ui.js              helper DOM, toast, sheet, dialog
 
 - **Kamera hitam / error** — pastikan tidak ada aplikasi lain yang memakai kamera, izinkan kamera di address bar, lalu tekan **Coba lagi**.
 - **GPS tidak muncul** — izinkan lokasi; reverse geocoding butuh internet. Stempel tetap memakai koordinat walau nama tempat gagal diambil.
-- **Foto tidak masuk Drive** — cek status pill Drive di kanan atas, Client ID, dan apakah Drive API sudah aktif.
+- **Upload Apps Script gagal** — cek tiga hal: (1) deployment memakai **Execute as: Me** dan **Who has access: Anyone**, (2) URL berakhiran `/exec`, (3) setelah mengubah kode, buat **versi deployment baru**. Buka **Executions** di Apps Script untuk melihat error detail.
+- **“Folder Drive tujuan tidak ditemukan”** — pastikan folder tujuan dibagikan **Editor** ke akun Google yang men-deploy Apps Script, atau kosongkan kolom folder agar skrip membuat folder `DriveCam`.
+- **Foto tidak muncul di feed/galeri Drive** — tekan **Muat ulang**. Thumbnail memakai link publik; jika `SHARE_PUBLIC = false`, gambar dimuat lewat proxy Apps Script (lebih lambat).
 - **Ingin mulai bersih** — Pengaturan → Data lokal → **Hapus**. File yang sudah di Drive tidak terhapus.
 - **Filter tidak terlihat di hasil** — `ctx.filter` didukung Chrome/Edge/Safari modern. Browser lama hanya mendapat tint.

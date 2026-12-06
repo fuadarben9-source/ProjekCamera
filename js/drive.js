@@ -1,6 +1,11 @@
 /**
- * Google Drive: OAuth (Google Identity Services) + REST v3.
- * Scope drive.file — aplikasi hanya bisa mengakses file/folder buatannya sendiri.
+ * Google Drive: dua mode.
+ * 1. Apps Script Web App (utama) — upload otomatis tanpa OAuth Client ID.
+ * 2. OAuth Google Identity Services + REST v3 (opsional / lanjutan).
+ *
+ * Mode Apps Script mengirim foto sebagai base64 ke Web App milik pengguna
+ * (lihat apps-script/Code.gs). Skrip itulah yang menulis ke folder Drive
+ * tujuan, jadi browser tidak perlu Client ID sama sekali.
  */
 
 const API = 'https://www.googleapis.com/drive/v3';
@@ -20,6 +25,8 @@ const FILE_FIELDS =
 const listeners = new Set();
 
 let clientId = '';
+let scriptUrl = '';
+let scriptFolderLabel = '';
 let folderName = 'DriveCam';
 let targetFolderId = '';
 let folderMeta = null;
@@ -34,7 +41,7 @@ let pendingToken = null;
 let folderPromise = null;
 
 function emit() {
-  const snapshot = { status, connected: status === 'on', folderId };
+  const snapshot = { status, connected: Drive.connected, folderId, mode: Drive.mode };
   for (const fn of listeners) {
     try {
       fn(snapshot);
@@ -54,6 +61,18 @@ function oauthError(code, message) {
   const err = new Error(message);
   err.code = code;
   return err;
+}
+
+function normalizeScriptUrl(value) {
+  const text = String(value || '').trim();
+  if (!text) return '';
+  try {
+    const url = new URL(text);
+    if (!/^https?:$/.test(url.protocol)) return '';
+    return url.toString();
+  } catch {
+    return '';
+  }
 }
 
 function loadStoredFolder() {
@@ -86,6 +105,89 @@ function clearFolder() {
     localStorage.removeItem(FOLDER_KEY);
   } catch {}
 }
+
+function applyPing(info) {
+  if (info?.folder?.id) {
+    folderId = info.folder.id;
+    folderMeta = { id: info.folder.id, name: info.folder.name || '' };
+    scriptFolderLabel = info.folder.name || '';
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* Apps Script Web App                                                */
+/* ------------------------------------------------------------------ */
+
+async function scriptCall(action, payload = {}, { timeout = 60000 } = {}) {
+  if (!scriptUrl) {
+    throw oauthError('SCRIPT_URL_MISSING', 'URL Web App Apps Script belum diisi.');
+  }
+  const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const timer = controller ? setTimeout(() => controller.abort(), timeout) : 0;
+
+  let res;
+  try {
+    res = await fetch(scriptUrl, {
+      method: 'POST',
+      redirect: 'follow',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify({ action, folderId: targetFolderId || '', ...payload }),
+      signal: controller ? controller.signal : undefined,
+    });
+  } catch (err) {
+    const aborted = err?.name === 'AbortError';
+    throw oauthError(
+      aborted ? 'SCRIPT_TIMEOUT' : 'SCRIPT_NETWORK',
+      aborted
+        ? 'Web App Apps Script terlalu lama merespons. Coba lagi.'
+        : 'Gagal menghubungi Web App Apps Script. Pastikan deployment: Execute as "Me", Who has access "Anyone", dan URL berakhiran /exec. Jika baru mengubah kode, deploy ulang versi baru.',
+    );
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+
+  let data;
+  try {
+    data = await res.json();
+  } catch {
+    throw oauthError(
+      'SCRIPT_BAD_RESPONSE',
+      'Web App Apps Script mengembalikan respons yang tidak dikenali. Biasanya karena ada error di skrip atau deployment belum memakai versi terbaru. Buka Executions di Apps Script untuk melihat detail.',
+    );
+  }
+
+  if (!res.ok) {
+    throw oauthError('SCRIPT_HTTP', data?.error || `Web App error (${res.status}).`);
+  }
+  if (!data || data.ok !== true) {
+    throw oauthError('SCRIPT_ERROR', data?.error || 'Apps Script melaporkan error tanpa detail.');
+  }
+  return data;
+}
+
+function blobToBase64(blob) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const text = String(reader.result || '');
+      const comma = text.indexOf(',');
+      resolve(comma >= 0 ? text.slice(comma + 1) : text);
+    };
+    reader.onerror = () => reject(oauthError('FILE_READ', 'Gagal membaca file foto.'));
+    reader.readAsDataURL(blob);
+  });
+}
+
+function base64ToBlob(base64, mimeType) {
+  const binary = atob(base64 || '');
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
+  return new Blob([bytes], { type: mimeType || 'image/jpeg' });
+}
+
+/* ------------------------------------------------------------------ */
+/* OAuth (mode lanjutan)                                              */
+/* ------------------------------------------------------------------ */
 
 function waitForGis() {
   if (window.google?.accounts?.oauth2) return Promise.resolve();
@@ -224,6 +326,10 @@ function markConnectedOnce(value) {
   } catch {}
 }
 
+/* ------------------------------------------------------------------ */
+/* REST helpers (mode OAuth)                                          */
+/* ------------------------------------------------------------------ */
+
 async function parseError(res) {
   let message = `Google Drive error (${res.status})`;
   let code = res.status;
@@ -282,6 +388,11 @@ function sanitizeProperties(properties) {
 }
 
 async function ensureFolder() {
+  if (scriptUrl) {
+    const info = await scriptCall('ping');
+    applyPing(info);
+    return folderId;
+  }
   if (targetFolderId) {
     const FOLDER_MIME = 'application/vnd.google-apps.folder';
     if (folderId !== targetFolderId) {
@@ -340,6 +451,22 @@ function buildMultipart(metadata, blob) {
 }
 
 async function upload(blob, { name, description = '', properties = {}, mimeType = 'image/jpeg' } = {}) {
+  if (scriptUrl) {
+    const data = await blobToBase64(blob);
+    const info = await scriptCall(
+      'upload',
+      {
+        name,
+        mimeType,
+        description: String(description || '').slice(0, 900),
+        properties: sanitizeProperties(properties),
+        data,
+      },
+      { timeout: 120000 },
+    );
+    return info.file;
+  }
+
   const folder = await ensureFolder();
   const metadata = {
     name,
@@ -380,11 +507,24 @@ function permissionPublic(file) {
   return (file?.permissions || []).find((p) => p.type === 'anyone');
 }
 
+/* ------------------------------------------------------------------ */
+/* Public API                                                         */
+/* ------------------------------------------------------------------ */
+
 export const Drive = {
   get status() {
     return status;
   },
+  get mode() {
+    if (scriptUrl) return 'script';
+    if (clientId) return 'oauth';
+    return 'off';
+  },
+  get configured() {
+    return Boolean(scriptUrl || clientId);
+  },
   get connected() {
+    if (scriptUrl) return status === 'on';
     return status === 'on' && Boolean(accessToken);
   },
   get folderId() {
@@ -394,10 +534,13 @@ export const Drive = {
     return targetFolderId;
   },
   get folderLabel() {
-    return folderMeta?.name || (targetFolderId ? 'Folder tujuan' : folderName);
+    return scriptFolderLabel || folderMeta?.name || (targetFolderId ? 'Folder tujuan' : folderName);
   },
   get clientId() {
     return clientId;
+  },
+  get scriptUrl() {
+    return scriptUrl;
   },
   get folderUrl() {
     const id = targetFolderId || folderId;
@@ -406,22 +549,33 @@ export const Drive = {
 
   subscribe(fn) {
     listeners.add(fn);
-    fn({ status, connected: status === 'on', folderId });
+    fn({ status, connected: Drive.connected, folderId, mode: Drive.mode });
     return () => listeners.delete(fn);
   },
 
-  configure({ clientId: id, folderName: name, targetFolderId: nextTarget }) {
+  configure({ clientId: id, scriptUrl: url, folderName: name, targetFolderId: nextTarget } = {}) {
     const nextId = (id || '').trim();
+    const nextScript = normalizeScriptUrl(url);
     const nextTargetId = (nextTarget || '').trim();
     const targetChanged = nextTargetId !== targetFolderId;
+    const scriptChanged = nextScript !== scriptUrl;
+
     if (nextId !== clientId) {
       client = null;
       accessToken = null;
       expiresAt = 0;
       tokenPromise = null;
-      if (status === 'on') setStatus('off');
+      if (!nextScript && status === 'on') setStatus('off');
     }
     clientId = nextId;
+
+    if (scriptChanged) {
+      scriptUrl = nextScript;
+      scriptFolderLabel = '';
+      folderMeta = null;
+      if (status !== 'off') setStatus('off');
+    }
+
     if (name && name !== folderName) {
       folderName = name.trim() || 'DriveCam';
       if (!nextTargetId) clearFolder();
@@ -436,7 +590,23 @@ export const Drive = {
   },
 
   async connect() {
-    if (!clientId) throw oauthError('CLIENT_ID_MISSING', 'Isi OAuth Client ID terlebih dahulu.');
+    if (scriptUrl) {
+      setStatus('connecting');
+      try {
+        const info = await scriptCall('ping');
+        applyPing(info);
+        setStatus('on');
+        emit();
+        return true;
+      } catch (err) {
+        setStatus('error');
+        throw err;
+      }
+    }
+
+    if (!clientId) {
+      throw oauthError('CLIENT_ID_MISSING', 'Isi URL Web App Apps Script atau OAuth Client ID terlebih dahulu.');
+    }
     setStatus('connecting');
     try {
       await waitForGis();
@@ -453,6 +623,21 @@ export const Drive = {
   },
 
   async restore() {
+    if (scriptUrl) {
+      setStatus('connecting');
+      try {
+        const info = await scriptCall('ping');
+        applyPing(info);
+        setStatus('on');
+        emit();
+        return true;
+      } catch (err) {
+        console.warn('DriveCam: restore Apps Script gagal', err);
+        setStatus('error');
+        return false;
+      }
+    }
+
     if (!clientId || !settingsConnectedOnce()) return false;
     try {
       if (await ensureToken(false)) {
@@ -472,6 +657,8 @@ export const Drive = {
     const token = accessToken;
     accessToken = null;
     expiresAt = 0;
+    scriptUrl = '';
+    scriptFolderLabel = '';
     setStatus('off');
     markConnectedOnce(false);
     if (token && window.google?.accounts?.oauth2) {
@@ -480,6 +667,7 @@ export const Drive = {
       } catch {}
     }
     clearFolder();
+    emit();
   },
 
   async ensureFolder() {
@@ -489,6 +677,10 @@ export const Drive = {
   upload,
 
   async list({ pageToken = '', pageSize = 60 } = {}) {
+    if (scriptUrl) {
+      const info = await scriptCall('list', { pageToken, pageSize });
+      return { files: info.files || [], nextPageToken: info.nextPageToken || '' };
+    }
     const folder = await ensureFolder();
     const q = `'${escapeQuery(folder)}' in parents and trashed=false and mimeType contains 'image/'`;
     const params = new URLSearchParams({
@@ -516,10 +708,18 @@ export const Drive = {
   },
 
   async getFile(id) {
+    if (scriptUrl) {
+      const info = await scriptCall('get', { id });
+      return info.file;
+    }
     return api(`/files/${encodeURIComponent(id)}?fields=${encodeURIComponent(FILE_FIELDS)}`);
   },
 
   async patch(id, body) {
+    if (scriptUrl) {
+      const info = await scriptCall('patch', { id, body });
+      return info.file;
+    }
     return api(`/files/${encodeURIComponent(id)}?fields=${encodeURIComponent(FILE_FIELDS)}`, {
       method: 'PATCH',
       body,
@@ -527,18 +727,30 @@ export const Drive = {
   },
 
   async remove(id) {
+    if (scriptUrl) {
+      await scriptCall('remove', { id });
+      return true;
+    }
     const res = await authFetch(`${API}/files/${encodeURIComponent(id)}`, { method: 'DELETE' });
     if (!res.ok && res.status !== 404) throw await parseError(res);
     return true;
   },
 
   async media(id) {
+    if (scriptUrl) {
+      const info = await scriptCall('media', { id }, { timeout: 90000 });
+      return base64ToBlob(info.data, info.mimeType);
+    }
     const res = await authFetch(`${API}/files/${encodeURIComponent(id)}?alt=media`);
     if (!res.ok) throw await parseError(res);
     return res.blob();
   },
 
   async makePublic(id) {
+    if (scriptUrl) {
+      await scriptCall('makePublic', { id });
+      return true;
+    }
     return api(`/files/${encodeURIComponent(id)}/permissions?fields=id`, {
       method: 'POST',
       body: { role: 'reader', type: 'anyone' },
@@ -546,6 +758,10 @@ export const Drive = {
   },
 
   async removePublic(id, permissionId) {
+    if (scriptUrl) {
+      await scriptCall('removePublic', { id });
+      return true;
+    }
     if (!permissionId) return;
     const res = await authFetch(
       `${API}/files/${encodeURIComponent(id)}/permissions/${encodeURIComponent(permissionId)}`,
@@ -558,7 +774,7 @@ export const Drive = {
   permissionPublic,
 };
 
-/* Dipakai app untuk mengecek sesi tersimpan tanpa memicu popup. */
+/* Dipakai app untuk mengecek sesi OAuth tersimpan tanpa memicu popup. */
 export function hasSavedDriveSession() {
   return settingsConnectedOnce();
 }
