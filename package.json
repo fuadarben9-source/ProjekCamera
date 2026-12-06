@@ -1,0 +1,11 @@
+{
+  "name": "drivecam",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "DriveCam - kamera web dengan filter, GPS, photo booth, dan Google Drive",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node server.js --open"
+  }
+}

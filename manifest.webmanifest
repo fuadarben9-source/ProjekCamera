@@ -1,0 +1,20 @@
+{
+  "name": "DriveCam — Kamera + Google Drive",
+  "short_name": "DriveCam",
+  "description": "Kamera web dengan filter iPhone & Instagram, GPS, photo booth, dan simpan otomatis ke Google Drive.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#08080c",
+  "theme_color": "#08080c",
+  "lang": "id",
+  "icons": [
+    {
+      "src": "icon.svg",
+      "type": "image/svg+xml",
+      "sizes": "any",
+      "purpose": "any"
+    }
+  ]
+}

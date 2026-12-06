@@ -1,0 +1,422 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#08080c" />
+  <meta name="description" content="DriveCam — kamera web dengan filter ala iPhone & Instagram, GPS, photo booth, dan simpan otomatis ke Google Drive." />
+  <title>DriveCam — Kamera + Google Drive</title>
+  <link rel="icon" href="icon.svg" type="image/svg+xml" />
+  <link rel="manifest" href="manifest.webmanifest" />
+  <link rel="stylesheet" href="styles.css" />
+  <script src="https://accounts.google.com/gsi/client" async defer></script>
+</head>
+<body>
+  <!-- ===== Ikon ===== -->
+  <svg class="sprite" aria-hidden="true" width="0" height="0">
+    <defs>
+      <symbol id="i-camera" viewBox="0 0 24 24"><path d="M3 9a2.5 2.5 0 0 1 2.5-2.5h1.6l1-1.7h7.8l1 1.7h1.6A2.5 2.5 0 0 1 21 9v8.5a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 17.5z"/><circle cx="12" cy="13" r="3.6"/></symbol>
+      <symbol id="i-gallery" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="15" rx="3"/><circle cx="8.4" cy="10.4" r="1.4"/><path d="m4.5 17.5 4.6-4.6 3.5 3.5 2.7-2.7 4.2 4.2"/></symbol>
+      <symbol id="i-spark" viewBox="0 0 24 24"><path d="m12 3 1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/><path d="M18.5 15.5 19.4 18l2.1.8-2.1.8-.9 2.4-.8-2.4-2.2-.8 2.2-.8z"/></symbol>
+      <symbol id="i-feed" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3.5 12h17M12 3.2c4.5 5 4.5 12.6 0 17.6M12 3.2c-4.5 5-4.5 12.6 0 17.6"/></symbol>
+      <symbol id="i-settings" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1.04 1.56V21a2 2 0 1 1-4 0v-.09A1.7 1.7 0 0 0 9 19.3a1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.7 1.7 0 0 0 4.64 15a1.7 1.7 0 0 0-1.56-1.04H3a2 2 0 1 1 0-4h.09A1.7 1.7 0 0 0 4.7 8.94a1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.7 1.7 0 0 0 9 4.58a1.7 1.7 0 0 0 1.04-1.56V3a2 2 0 1 1 4 0v.09A1.7 1.7 0 0 0 15 4.7a1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.7 1.7 0 0 0 19.36 9v.09A1.7 1.7 0 0 0 20.92 10H21a2 2 0 1 1 0 4h-.09A1.7 1.7 0 0 0 19.4 15z"/></symbol>
+      <symbol id="i-flip" viewBox="0 0 24 24"><path d="M4 11a8 8 0 0 1 13.5-5.8L21 8.5"/><path d="M21 4v4.5h-4.5"/><path d="M20 13a8 8 0 0 1-13.5 5.8L3 15.5"/><path d="M3 20v-4.5h4.5"/></symbol>
+      <symbol id="i-grid" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 3v18M15 3v18M3 9h18M3 15h18"/></symbol>
+      <symbol id="i-timer" viewBox="0 0 24 24"><circle cx="12" cy="13.5" r="7.5"/><path d="M12 9.5v4l2.4 1.4"/><path d="M9 2.5h6"/><path d="M12 2.5V5"/></symbol>
+      <symbol id="i-bolt" viewBox="0 0 24 24"><path d="M13.5 2 5 13h5.6l-1 9L19 11h-5.6z"/></symbol>
+      <symbol id="i-film" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7.5 4v16M16.5 4v16M3 8.5h4.5M3 15.5h4.5M16.5 8.5H21M16.5 15.5H21"/></symbol>
+      <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M4 7h9M17 7h3M4 12h5M13 12h7M4 17h11M19 17h1"/><circle cx="15" cy="7" r="2"/><circle cx="11" cy="12" r="2"/><circle cx="17" cy="17" r="2"/></symbol>
+      <symbol id="i-frame" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2.5"/><rect x="7" y="7" width="10" height="10" rx="1.5"/></symbol>
+      <symbol id="i-pin" viewBox="0 0 24 24"><path d="M12 21s7-6.1 7-11a7 7 0 1 0-14 0c0 4.9 7 11 7 11z"/><circle cx="12" cy="10" r="2.4"/></symbol>
+      <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+      <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M4 19.5h16"/></symbol>
+      <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16"/><path d="M9 7V4h6v3"/><path d="M6 7l1 13h10l1-13"/><path d="M10 11v5M14 11v5"/></symbol>
+      <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 16.5V5"/><path d="m7 10 5-5 5 5"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></symbol>
+      <symbol id="i-check" viewBox="0 0 24 24"><path d="m4 12.5 5 5L20 6"/></symbol>
+      <symbol id="i-link" viewBox="0 0 24 24"><path d="M10.5 13.5a4 4 0 0 0 5.7 0l2.6-2.6a4 4 0 1 0-5.7-5.7l-1.5 1.5"/><path d="M13.5 10.5a4 4 0 0 0-5.7 0l-2.6 2.6a4 4 0 1 0 5.7 5.7l1.5-1.5"/></symbol>
+      <symbol id="i-drive" viewBox="0 0 24 24"><path d="M9.4 3h5.2l6.4 11.2-2.6 4.6H5.6l-2.6-4.6z"/><path d="M9.4 3 3 14.2M14.6 3l6.4 11.2M5.6 18.8l3.8-6.7h11.6"/></symbol>
+      <symbol id="i-play" viewBox="0 0 24 24"><path d="M7 4.5v15l12-7.5z"/></symbol>
+      <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.35-5.65"/><path d="M20 4v4.5h-4.5"/></symbol>
+      <symbol id="i-heart" viewBox="0 0 24 24"><path d="M12 20.2s-7.5-4.7-7.5-9.6A4.2 4.2 0 0 1 12 7.7a4.2 4.2 0 0 1 7.5 2.9c0 4.9-7.5 9.6-7.5 9.6z"/></symbol>
+      <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5.5"/><circle cx="12" cy="7.8" r=".9" fill="currentColor" stroke="none"/></symbol>
+      <symbol id="i-lock" viewBox="0 0 24 24"><rect x="4.5" y="10" width="15" height="10.5" rx="2.5"/><path d="M8 10V7.5a4 4 0 0 1 8 0V10"/></symbol>
+      <symbol id="i-cloud" viewBox="0 0 24 24"><path d="M7 18.5a4.5 4.5 0 0 1-.6-9A6 6 0 0 1 18 10.8a3.9 3.9 0 0 1-.6 7.7"/><path d="M12 12v6M9.5 14.5 12 12l2.5 2.5"/></symbol>
+      <symbol id="i-chevron" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></symbol>
+      <symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3c4.5 5 4.5 13 0 18M12 3c-4.5 5-4.5 13 0 18"/></symbol>
+    </defs>
+  </svg>
+
+  <div class="ambient" aria-hidden="true">
+    <span class="orb orb-a"></span>
+    <span class="orb orb-b"></span>
+    <span class="orb orb-c"></span>
+    <span class="grain"></span>
+  </div>
+
+  <div class="app" id="app">
+    <header class="topbar">
+      <button class="brand" id="btnBrand" type="button" aria-label="Ke kamera">
+        <span class="brand-mark"><svg><use href="#i-camera"/></svg></span>
+        <span class="brand-text">
+          <strong>DriveCam</strong>
+          <small>kamera &middot; drive &middot; gps</small>
+        </span>
+      </button>
+      <div class="topbar-actions">
+        <button class="drive-pill" id="driveStatus" type="button" data-state="off" title="Status Google Drive">
+          <span class="dot"></span>
+          <svg class="drive-ico"><use href="#i-drive"/></svg>
+          <span class="drive-label">Drive</span>
+        </button>
+        <button class="icon-btn" id="btnSettings" type="button" aria-label="Pengaturan">
+          <svg><use href="#i-settings"/></svg>
+        </button>
+      </div>
+    </header>
+
+    <main class="main">
+      <!-- ================= KAMERA ================= -->
+      <section class="screen is-active" id="screen-camera" data-screen="camera">
+        <div class="stage" id="stage">
+          <div class="viewfinder" id="viewfinder" data-mode="photo">
+            <video id="video" playsinline autoplay muted aria-label="Pratinjau kamera"></video>
+            <div class="filter-tint" id="filterTint"></div>
+            <div class="effect-layer" id="effectLayer">
+              <div class="fx fx-vignette" data-fx="vignette"></div>
+              <div class="fx fx-grain" data-fx="grain"></div>
+              <div class="fx fx-leak" data-fx="leak"></div>
+              <div class="fx fx-bloom" data-fx="bloom"></div>
+              <div class="fx fx-portrait" data-fx="portrait"></div>
+              <div class="fx fx-tilt" data-fx="tilt"></div>
+            </div>
+            <div class="frame-preview" id="framePreview" data-frame="none"><span class="frame-caption"></span></div>
+            <div class="grid-lines" id="gridLines" hidden aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+            <div class="vf-scrim" aria-hidden="true"></div>
+
+            <div class="hud hud-top">
+              <span class="hud-chip hud-live" id="liveChip"><i class="live-dot"></i>LIVE</span>
+              <span class="hud-chip" id="gpsChip" data-state="off">
+                <svg><use href="#i-pin"/></svg><span id="gpsChipText">Lokasi off</span>
+              </span>
+              <span class="hud-chip hud-ghost" id="filterChip">Normal</span>
+            </div>
+
+            <div class="hud hud-bottom">
+              <span class="hud-chip hud-ghost hud-stamp" id="stampPreview"></span>
+              <span class="hud-chip hud-ghost hud-zoom" id="zoomChip" hidden>1.0&times;</span>
+            </div>
+
+            <div class="countdown" id="countdown" hidden><span id="countdownNum">3</span></div>
+
+            <div class="booth-hud" id="boothHud" hidden>
+              <span class="booth-hud-title">PHOTO BOOTH</span>
+              <span class="booth-hud-step" id="boothStep">1 / 4</span>
+              <div class="booth-dots" id="boothDots"></div>
+            </div>
+
+            <div class="shutter-flash" id="shutterFlash" aria-hidden="true"></div>
+            <div class="focus-ring" id="focusRing" hidden aria-hidden="true"></div>
+
+            <div class="camera-error" id="cameraError" hidden>
+              <span class="err-ico"><svg><use href="#i-camera"/></svg></span>
+              <h3>Kamera belum bisa diakses</h3>
+              <p id="cameraErrorText">Izinkan akses kamera di browser, lalu coba lagi.</p>
+              <button class="btn btn-primary" id="btnRetryCamera" type="button">Coba lagi</button>
+            </div>
+          </div>
+
+          <div class="rail" aria-label="Kontrol kamera">
+            <button class="rail-btn" id="btnFlip" type="button" data-tip="Balik kamera" aria-label="Balik kamera">
+              <svg><use href="#i-flip"/></svg><span>Balik</span>
+            </button>
+            <button class="rail-btn" id="btnGrid" type="button" data-tip="Grid" aria-label="Grid" aria-pressed="false">
+              <svg><use href="#i-grid"/></svg><span>Grid</span>
+            </button>
+            <button class="rail-btn" id="btnTimer" type="button" data-tip="Timer" aria-label="Timer">
+              <svg><use href="#i-timer"/></svg><span id="railTimerLabel">Off</span>
+            </button>
+            <button class="rail-btn" id="btnTorch" type="button" data-tip="Flash" aria-label="Flash" aria-pressed="false" hidden>
+              <svg><use href="#i-bolt"/></svg><span>Flash</span>
+            </button>
+            <button class="rail-btn" id="btnGeo" type="button" data-tip="Lokasi GPS" aria-label="Lokasi GPS" aria-pressed="true">
+              <svg><use href="#i-pin"/></svg><span>GPS</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="mode-bar" id="modeBar" role="tablist" aria-label="Mode kamera">
+          <button class="mode is-active" data-mode="photo" role="tab" aria-selected="true">FOTO</button>
+          <button class="mode" data-mode="square" role="tab" aria-selected="false">KOTAK</button>
+          <button class="mode" data-mode="story" role="tab" aria-selected="false">STORY</button>
+          <button class="mode" data-mode="wide" role="tab" aria-selected="false">16:9</button>
+          <button class="mode mode-booth" data-mode="booth" role="tab" aria-selected="false"><svg><use href="#i-film"/></svg>BOOTH</button>
+        </div>
+
+        <div class="booth-bar" id="boothBar" hidden>
+          <div class="booth-bar-copy">
+            <svg><use href="#i-film"/></svg>
+            <span id="boothBarText">Strip 1&times;4 &middot; tema Klasik</span>
+          </div>
+          <button class="chip chip-compact" id="btnBoothConfig" type="button">Atur</button>
+        </div>
+
+        <div class="shutter-row">
+          <button class="last-thumb" id="lastThumb" type="button" aria-label="Buka foto terakhir">
+            <img id="lastThumbImg" alt="" hidden />
+            <span class="last-thumb-empty" id="lastThumbEmpty"><svg><use href="#i-gallery"/></svg></span>
+            <span class="last-thumb-badge" id="lastThumbBadge" hidden></span>
+          </button>
+          <button class="shutter" id="shutter" type="button" aria-label="Ambil foto">
+            <span class="shutter-ring"></span>
+            <span class="shutter-core"></span>
+          </button>
+          <button class="ghost-round" id="btnQuickGallery" type="button" aria-label="Buka galeri">
+            <svg><use href="#i-gallery"/></svg>
+          </button>
+        </div>
+
+        <div class="quick-chips">
+          <button class="chip" id="btnFilters" type="button"><svg><use href="#i-sliders"/></svg><span id="chipFilterLabel">Filter</span></button>
+          <button class="chip" id="btnEffects" type="button"><svg><use href="#i-spark"/></svg><span>Efek</span><b class="chip-count" id="effectCount" hidden>0</b></button>
+          <button class="chip" id="btnStamps" type="button"><svg><use href="#i-pin"/></svg><span>Stempel</span></button>
+          <button class="chip" id="btnTimerQuick" type="button"><svg><use href="#i-timer"/></svg><span id="timerLabel">Timer</span></button>
+        </div>
+      </section>
+
+      <!-- ================= GALERI ================= -->
+      <section class="screen" id="screen-gallery" data-screen="gallery">
+        <div class="screen-head">
+          <div class="screen-title">
+            <h2>Galeri</h2>
+            <p id="gallerySub">Foto tersimpan di perangkat ini</p>
+          </div>
+          <div class="segmented" id="galleryTabs" role="tablist">
+            <button class="is-active" data-gtab="local" role="tab" aria-selected="true">Lokal <span class="seg-count" id="countLocal">0</span></button>
+            <button data-gtab="drive" role="tab" aria-selected="false">Drive</button>
+          </div>
+        </div>
+        <div class="gallery-body" id="galleryBody"></div>
+      </section>
+
+      <!-- ================= FEED ================= -->
+      <section class="screen" id="screen-feed" data-screen="feed">
+        <div class="screen-head">
+          <div class="screen-title">
+            <h2>Feed</h2>
+            <p>Foto Google Drive yang diposting ke web</p>
+          </div>
+          <button class="chip chip-compact" id="btnFeedRefresh" type="button"><svg><use href="#i-refresh"/></svg>Muat ulang</button>
+        </div>
+        <div class="feed-body" id="feedBody"></div>
+      </section>
+    </main>
+
+    <nav class="tabbar" aria-label="Navigasi utama">
+      <button class="tab is-active" data-tab="camera" type="button">
+        <svg><use href="#i-camera"/></svg><span>Kamera</span>
+      </button>
+      <button class="tab" data-tab="gallery" type="button">
+        <svg><use href="#i-gallery"/></svg><span>Galeri</span>
+      </button>
+      <button class="tab" data-tab="feed" type="button">
+        <svg><use href="#i-feed"/></svg><span>Feed</span>
+      </button>
+    </nav>
+  </div>
+
+  <!-- ================= SHEETS ================= -->
+  <div class="sheet-backdrop" id="sheetBackdrop" hidden></div>
+
+  <!-- Filter -->
+  <section class="sheet" id="sheetFilters" role="dialog" aria-modal="true" aria-labelledby="sheetFiltersTitle" hidden>
+    <header class="sheet-head">
+      <div>
+        <h3 id="sheetFiltersTitle">Filter kamera</h3>
+        <p>Gaya iPhone Photographic Styles &amp; klasik Instagram</p>
+      </div>
+      <button class="icon-btn" data-close-sheet type="button" aria-label="Tutup"><svg><use href="#i-close"/></svg></button>
+    </header>
+    <div class="sheet-body" id="filterBody"></div>
+  </section>
+
+  <!-- Efek -->
+  <section class="sheet" id="sheetEffects" role="dialog" aria-modal="true" aria-labelledby="sheetEffectsTitle" hidden>
+    <header class="sheet-head">
+      <div>
+        <h3 id="sheetEffectsTitle">Efek &amp; bingkai</h3>
+        <p>Lapisan efek ala iPhone / Instagram</p>
+      </div>
+      <button class="icon-btn" data-close-sheet type="button" aria-label="Tutup"><svg><use href="#i-close"/></svg></button>
+    </header>
+    <div class="sheet-body">
+      <div class="sheet-section">
+        <div class="section-label">Efek kamera</div>
+        <div class="effect-grid" id="effectGrid"></div>
+      </div>
+      <div class="sheet-section">
+        <div class="section-label">Bingkai</div>
+        <div class="frame-grid" id="frameGrid"></div>
+      </div>
+      <div class="sheet-section">
+        <div class="section-label">Stempel di foto</div>
+        <div class="toggle-list" id="stampToggles"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Photo booth -->
+  <section class="sheet" id="sheetBooth" role="dialog" aria-modal="true" aria-labelledby="sheetBoothTitle" hidden>
+    <header class="sheet-head">
+      <div>
+        <h3 id="sheetBoothTitle">Photo Booth</h3>
+        <p>4 pose, satu mahakarya</p>
+      </div>
+      <button class="icon-btn" data-close-sheet type="button" aria-label="Tutup"><svg><use href="#i-close"/></svg></button>
+    </header>
+    <div class="sheet-body">
+      <div class="sheet-section">
+        <div class="section-label">Susunan</div>
+        <div class="booth-layouts" id="boothLayouts"></div>
+      </div>
+      <div class="sheet-section">
+        <div class="section-label">Tema</div>
+        <div class="booth-themes" id="boothThemes"></div>
+      </div>
+      <div class="sheet-section">
+        <div class="booth-note">
+          <svg><use href="#i-info"/></svg>
+          <p>Kamera akan menghitung mundur 3 detik untuk setiap pose. Senyum terbaikmu, ya.</p>
+        </div>
+        <button class="btn btn-primary btn-block" id="btnStartBooth" type="button"><svg><use href="#i-play"/></svg>Mulai sesi photo booth</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- Pengaturan -->
+  <section class="sheet sheet-tall" id="sheetSettings" role="dialog" aria-modal="true" aria-labelledby="sheetSettingsTitle" hidden>
+    <header class="sheet-head">
+      <div>
+        <h3 id="sheetSettingsTitle">Pengaturan</h3>
+        <p>Drive, kualitas foto &amp; preferensi</p>
+      </div>
+      <button class="icon-btn" data-close-sheet type="button" aria-label="Tutup"><svg><use href="#i-close"/></svg></button>
+    </header>
+    <div class="sheet-body">
+      <div class="settings-card drive-card">
+        <div class="settings-card-head">
+          <span class="settings-card-icon"><svg><use href="#i-drive"/></svg></span>
+          <div>
+            <strong id="driveCardTitle">Google Drive</strong>
+            <span id="driveCardSub">Belum terhubung</span>
+          </div>
+          <button class="btn btn-sm" id="btnDriveConnect" type="button">Hubungkan</button>
+        </div>
+        <label class="field">
+          <span class="field-label">OAuth Client ID</span>
+          <input type="text" id="inputClientId" autocomplete="off" spellcheck="false" placeholder="xxxxxxxx.apps.googleusercontent.com" />
+        </label>
+        <div class="field-actions">
+          <button class="btn btn-sm btn-ghost" id="btnSaveClientId" type="button">Simpan Client ID</button>
+          <button class="btn btn-sm btn-ghost" id="btnDisconnect" type="button" hidden>Putuskan</button>
+        </div>
+        <p class="field-hint" id="originHint"></p>
+        <details class="setup-details">
+          <summary>Cara membuat Client ID (2 menit)</summary>
+          <ol>
+            <li>Buka <a href="https://console.cloud.google.com/projectcreate" target="_blank" rel="noopener">Google Cloud Console</a> &rarr; buat project.</li>
+            <li>Aktifkan <a href="https://console.cloud.google.com/apis/library/drive.googleapis.com" target="_blank" rel="noopener">Google Drive API</a>.</li>
+            <li>Isi <em>OAuth consent screen</em> (External), lalu tambahkan emailmu sebagai <em>test user</em>.</li>
+            <li>Buat <em>Credentials &rarr; OAuth client ID &rarr; Web application</em>.</li>
+            <li>Tambahkan <code class="origin-code">http://localhost:4173</code> ke <em>Authorized JavaScript origins</em>.</li>
+            <li>Tempel Client ID di kolom atas, simpan, lalu hubungkan.</li>
+          </ol>
+          <p class="mini-note">DriveCam hanya memakai scope <code>drive.file</code> — aplikasi hanya bisa melihat file yang ia buat sendiri.</p>
+        </details>
+      </div>
+
+      <div class="sheet-section">
+        <div class="section-label">Foto</div>
+        <div class="setting-row">
+          <div class="setting-copy"><strong>Kualitas foto</strong><span>Ukuran file vs detail</span></div>
+          <select id="selectQuality" class="select">
+            <option value="0.85">Hemat</option>
+            <option value="0.92">Seimbang</option>
+            <option value="0.97">Maksimal</option>
+          </select>
+        </div>
+        <div class="setting-row">
+          <div class="setting-copy"><strong>Simpan selfie seperti pratinjau</strong><span>Efek cermin saat pakai kamera depan</span></div>
+          <label class="switch"><input type="checkbox" id="toggleMirror" /><i></i></label>
+        </div>
+        <div class="setting-row">
+          <div class="setting-copy"><strong>Sisipkan GPS ke EXIF</strong><span>Koordinat ikut tersimpan di file foto</span></div>
+          <label class="switch"><input type="checkbox" id="toggleExif" /><i></i></label>
+        </div>
+        <div class="setting-row">
+          <div class="setting-copy"><strong>Upload otomatis ke Drive</strong><span>Kirim tiap foto tepat setelah dijepret</span></div>
+          <label class="switch"><input type="checkbox" id="toggleAutoUpload" /><i></i></label>
+        </div>
+      </div>
+
+      <div class="sheet-section">
+        <div class="section-label">Photo booth</div>
+        <div class="setting-row">
+          <div class="setting-copy"><strong>Bingkai hasil booth</strong><span>Susunan strip atau grid 2&times;2</span></div>
+          <span class="setting-value" id="boothPrefValue">Strip</span>
+        </div>
+        <div class="setting-row">
+          <div class="setting-copy"><strong>Data lokal</strong><span id="storageInfo">Menghitung&hellip;</span></div>
+          <button class="btn btn-sm btn-danger-ghost" id="btnClearLocal" type="button">Hapus</button>
+        </div>
+      </div>
+
+      <div class="sheet-section about">
+        <div class="section-label">Tentang</div>
+        <p><strong>DriveCam</strong> v1.0 &middot; kamera web dengan filter, GPS, photo booth, dan Google Drive. Foto disimpan lokal dulu supaya tetap aman saat offline.</p>
+        <p class="mini-note">Butuh Chrome / Edge / Safari terbaru. Kamera wajib lewat <code>localhost</code> atau HTTPS.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- Preview foto -->
+  <div class="modal" id="photoModal" role="dialog" aria-modal="true" aria-labelledby="photoModalTitle" hidden>
+    <div class="modal-card">
+      <button class="modal-close" id="btnClosePhoto" type="button" aria-label="Tutup"><svg><use href="#i-close"/></svg></button>
+      <div class="modal-media">
+        <img id="modalImg" alt="Foto" />
+        <div class="modal-media-badge" id="modalBadge" hidden></div>
+      </div>
+      <div class="modal-info">
+        <h3 id="photoModalTitle">Foto</h3>
+        <div class="modal-meta" id="modalMeta"></div>
+        <textarea id="modalCaption" rows="2" maxlength="200" placeholder="Tulis caption untuk feed..."></textarea>
+        <div class="modal-actions" id="modalActions"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Konfirmasi -->
+  <div class="modal modal-center" id="confirmModal" role="dialog" aria-modal="true" aria-labelledby="confirmTitle" hidden>
+    <div class="confirm-card">
+      <h3 id="confirmTitle">Yakin?</h3>
+      <p id="confirmText"></p>
+      <label class="confirm-check" id="confirmCheckRow" hidden>
+        <input type="checkbox" id="confirmCheck" />
+        <span id="confirmCheckText"></span>
+      </label>
+      <div class="confirm-actions">
+        <button class="btn btn-ghost" id="btnConfirmCancel" type="button">Batal</button>
+        <button class="btn btn-primary" id="btnConfirmOk" type="button">Lanjut</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="toasts" id="toasts" aria-live="polite"></div>
+
+  <noscript>
+    <div class="noscript">DriveCam membutuhkan JavaScript untuk mengakses kamera.</div>
+  </noscript>
+
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>
